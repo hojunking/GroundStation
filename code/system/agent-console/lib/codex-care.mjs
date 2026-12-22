@@ -67,7 +67,7 @@ export function addCareIssues(care,issues,add,paused=new Set(),now=Date.now()) {
     if (!turn) continue;
     const b=turn.budget;
     add('토큰','info',t.name+' 검증 예산','작업 '+turn.task+' · 전체 시험 '+turn.full+'/'+b.full+' · 사진 '+turn.capture+'/'+(b.photos+b.retakes),
-      '다음 작업 전에 매니저 확인(_TEMPLATE.md 「시험 계획」)');
+      '다음 작업 전에 매니저 확인(작업 파일 「시험 계획」)');
   }
   const due=dueThreads(threads);
   if(due.length) {

@@ -215,7 +215,7 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
     if (rows.length>5) details.push('외 '+(rows.length-5)+'건');
     add({kind:'tmpKeep',owner:team+' lead'},'tmp 정리','info',target,[rows.length+'건',...details].join(' · '),
       'KEEP 첫 줄에 오늘 날짜와 사유를 다시 쓰거나, 필요 없으면 폴더를 지우기(팀 lead)',
-      'tools/tmp-sweep.mjs keepReview · 8주 기준',target);
+      'KEEP 재검토 · 8주 기준',target);
   }
   const daily=value(state.rules,now)?.daily;
   if (daily?.error) add({kind:'source',source:'rules'},'출처','warn','일일 보고',daily.error,'보고서 폴더와 팀 휴식 기록 확인');
@@ -264,10 +264,10 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
       r.last?'마지막 '+careTime(Date.parse(r.last.at)):'미기록(처음 본 때 '+careTime(Date.parse(r.firstSeenAt)).slice(0,5)+')';
     const owner=ownerOf(r),asleep=owner?.resting,role=upkeepTracker(r,cfg.roles);
     if(r.id==='A9') {
-      const stale=[['GS 백업',r.backupAt],['GroundStation 커밋',r.commitAt]]
+      const stale=[['전체 백업',r.backupAt],['내보내기 커밋',r.commitAt]]
         .filter(([,at])=>now-Date.parse(at)>r.dueMs).map(([label,at])=>label+' '+careTime(Date.parse(at)));
       const reason=(stale.join(' · ') || basis)+' 이후 7일 초과';
-      const instruction=systemLead+'에게 GroundStation 내보내기·커밋과 GS 백업을 요청해 주세요.';
+      const instruction=systemLead+'에게 내보내기·커밋과 전체 백업을 요청해 주세요.';
       add({kind:'upkeep',id:r.id,owner:role},'점검','warn',r.id+' '+r.name,reason,instruction,undefined,'upkeep/A9',false);
       issues.at(-1).request={role,id:r.id,dueAt:Date.parse(r.last.at)+r.dueMs,reason,instruction};
       continue;

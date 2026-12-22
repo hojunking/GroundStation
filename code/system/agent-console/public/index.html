@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="console-token" content="__CONSOLE_TOKEN__">
+<title>Ground Station</title>
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/components.css">
+
+<!--layout-->
+</head>
+<body class="dashboard">
+<div class="app">
+  <aside>
+    <div class="logo"><span class="mark" aria-hidden="true">GS</span><div><b>Ground Station</b><small>Agent &amp; GPU console</small></div></div>
+    <nav id="nav" aria-label="Pages">
+      <a href="#overview"><span class="ico" aria-hidden="true">▤</span>Overview <span id="urgent-count" class="severity bad" hidden></span></a>
+      <a href="#agents"><span class="ico" aria-hidden="true">◎</span>Agents</a>
+      <a href="#experiments"><span class="ico" aria-hidden="true">⇄</span>Experiments</a>
+      <a href="#servers"><span class="ico" aria-hidden="true">▦</span>Servers</a>
+      <a href="#sessions"><span class="ico" aria-hidden="true">≡</span>Details</a>
+    </nav>
+    <div class="preferences"><label class="toggle"><input type="checkbox" id="dark"><span class="sw"></span>Dark mode</label>
+    <label class="toggle"><input type="checkbox" id="notify"><span class="sw"></span>Notifications</label></div>
+  </aside>
+  <main>
+    <header class="top">
+      <h1 id="ptitle"></h1>
+      <span class="badge" id="dbmode" hidden></span>
+      <span class="muted small" id="dbpath"></span>
+      <span id="config-status" role="status"></span><span id="rechecking" role="status"></span><div class="spacer"></div><span class="badge" id="paused-at" hidden></span><button type="button" id="pause" aria-pressed="false">Pause updates</button><button type="button" data-refresh="">Refresh all</button>
+    </header>
+    <p class="boot" role="status">Loading… (server busy)</p>
+    <div class="alert" id="alert" role="status" hidden></div>
+    <span id="feedback" role="status"></span>
+    <section class="page show" id="p-overview" aria-label="Overview"></section>
+    <section class="page" id="p-agents" aria-label="Agents"></section>
+    <section class="page" id="p-experiments" aria-label="Experiments">
+      <p class="muted">Agents register experiments and record results through the CLI.</p>
+    </section>
+    <section class="page" id="p-servers" aria-label="Servers"></section>
+    <section class="page detail-page" id="p-sessions" aria-label="Details · Sessions"></section>
+    <section class="page detail-page" id="p-work" aria-label="Details · Team work"></section>
+    <section class="page detail-page" id="p-tokens" aria-label="Details · Tokens"></section>
+    <section class="page detail-page" id="p-optimization" aria-label="Details · Optimization"></section>
+    <footer id="freshness"></footer>
+  </main>
+</div>
+  <script src="/boot.js"></script>
+</body>
+</html>
+

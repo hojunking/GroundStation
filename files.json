@@ -1,0 +1,234 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "from": "system/agent-console/starter",
+      "to": "",
+      "files": [
+        "init.mjs",
+        "config.base.json",
+        "shapes.json",
+        "files.json",
+        "lib/collect.mjs",
+        "lib/answers.mjs",
+        "lib/render.mjs",
+        "lib/transaction.mjs",
+        "lib/settings.mjs",
+        "lib/check.mjs"
+      ]
+    },
+    {
+      "from": "system/agent-console/starter",
+      "to": "",
+      "transform": "dotfile",
+      "files": ["gitignore.txt", "gitattributes.txt"]
+    },
+    {
+      "from": "system/agent-console/starter/hooks",
+      "to": "code/system/hooks/",
+      "files": ["protected-paths.mjs"]
+    },
+    {
+      "from": "system/starter/root",
+      "to": "",
+      "transform": "root",
+      "files": [
+        "CLAUDE.md.tmpl",
+        "LICENSE.tmpl",
+        "README.md.tmpl",
+        "SETUP.md.tmpl"
+      ]
+    },
+    {
+      "from": "system/starter/templates",
+      "to": "templates/",
+      "files": [
+        "AGENTS.md.tmpl",
+        "CLAUDE.md.tmpl",
+        "system/FORMATS.md.tmpl",
+        "system/MAINTENANCE.md.tmpl",
+        "system/README.md.tmpl",
+        "system/ROLES.md.tmpl",
+        "system/ROSTER.md.tmpl",
+        "system/TEAM_TYPES.md.tmpl",
+        "system/TOKENS.md.tmpl",
+        "system/decisions/MONTH.md.tmpl",
+        "system/roles/developer.md.tmpl",
+        "system/roles/lead.md.tmpl",
+        "system/rules/messaging.md.tmpl",
+        "system/rules/propagation.md.tmpl",
+        "system/rules/work-requests.md.tmpl",
+        "team/AGENTS.md.tmpl",
+        "team/CLAUDE.md.tmpl",
+        "team/ROSTER.md.tmpl",
+        "team/_ops/decisions/MONTH.md.tmpl",
+        "team/_ops/roles/developer.md.tmpl",
+        "team/_ops/roles/lead.md.tmpl",
+        "team/_ops/roles/manager.md.tmpl",
+        "team/_ops/roles/researcher.md.tmpl",
+        "team/_ops/status/ROLE.md.tmpl"
+      ]
+    },
+    {
+      "from": "system/agent-console",
+      "to": "code/system/agent-console/",
+      "module": "console",
+      "files": [
+        "server.mjs",
+        "tools/upkeep.mjs",
+        "tools/rulefmt-check.mjs",
+        "tools/agy-desktop.ps1",
+        "tools/claude-limits-statusline.mjs",
+        "tools/claude-week-history.mjs"
+      ]
+    },
+    {
+      "from": "system/agent-console/lib",
+      "to": "code/system/agent-console/lib/",
+      "module": "console",
+      "files": [
+        "agent-health.mjs",
+        "agy-usage.mjs",
+        "cache.mjs",
+        "catchup.mjs",
+        "claude-check.mjs",
+        "claude-context.mjs",
+        "claude-limits-file.mjs",
+        "claude-status.mjs",
+        "claude-transcripts.mjs",
+        "claude-week-history.mjs",
+        "codex-care.mjs",
+        "codex-check.mjs",
+        "codex.mjs",
+        "daily-reports.mjs",
+        "diagnostics.mjs",
+        "err-log.mjs",
+        "exp-readonly.mjs",
+        "experiments.mjs",
+        "failures.mjs",
+        "file-lock.mjs",
+        "files.mjs",
+        "host-memory.mjs",
+        "host-memory.ps1",
+        "issue-tracking.mjs",
+        "local-path.mjs",
+        "monitor.mjs",
+        "mute.mjs",
+        "neon-notify.mjs",
+        "orders.mjs",
+        "pc-memory.mjs",
+        "pc-suggestions.mjs",
+        "rosters.mjs",
+        "rule-history.mjs",
+        "rule-load.mjs",
+        "rule-lost.mjs",
+        "rule-notify.mjs",
+        "rule-usage.mjs",
+        "rulefmt.mjs",
+        "slow-log.mjs",
+        "sources.mjs",
+        "split-mode.mjs",
+        "team-lead.mjs",
+        "team-status.mjs",
+        "teams.mjs",
+        "token-ledger.mjs",
+        "token-meter.mjs",
+        "token-rules.mjs",
+        "token-scan.mjs",
+        "token-usage.mjs",
+        "token-weeks.mjs",
+        "turn-reply.mjs",
+        "upkeep.mjs",
+        "verify-count.mjs",
+        "work-queue.mjs"
+      ]
+    },
+    {
+      "from": "system/agent-console/public",
+      "to": "code/system/agent-console/public/",
+      "module": "console",
+      "files": [
+        "boot.js",
+        "codex-threads.mjs",
+        "components.css",
+        "dashboard.css",
+        "dashboard.mjs",
+        "exp-parts.mjs",
+        "format.mjs",
+        "freshness.mjs",
+        "hierarchy.mjs",
+        "index.html",
+        "kit.js",
+        "labels.mjs",
+        "markdown.mjs",
+        "optimize.mjs",
+        "orders.mjs",
+        "provider-usage.mjs",
+        "schedule.mjs",
+        "server-cards.mjs",
+        "token-panel.mjs",
+        "token-rules.mjs",
+        "token-split.mjs",
+        "tokens.css",
+        "turns.mjs"
+      ]
+    },
+    {
+      "from": "system/agent-console/public/fonts",
+      "to": "code/system/agent-console/public/fonts/",
+      "module": "console",
+      "files": [
+        "GoogleSansFlex-latin-wght.woff2",
+        "OFL-GoogleSansFlex.txt",
+        "OFL-Pretendard.txt",
+        "PretendardVariable.woff2"
+      ]
+    },
+    {
+      "from": "system/inbox",
+      "to": "code/system/inbox/",
+      "module": "inbox",
+      "files": [
+        "hook.mjs",
+        "inbox.mjs"
+      ]
+    },
+    {
+      "from": "system/agent-console/staging/exp_operator",
+      "to": "code/system/exp_operator/",
+      "module": "queue",
+      "files": [
+        "exp.mjs"
+      ]
+    },
+    {
+      "from": "system/exp_operator",
+      "to": "code/system/exp_operator/",
+      "module": "queue",
+      "transform": "queue",
+      "files": [
+        "README.md",
+        "WATCH.md"
+      ]
+    },
+    {
+      "from": "system/monitoring/private-monitor",
+      "to": "code/system/monitoring/private-monitor/",
+      "module": "monitor",
+      "files": [
+        "monitor.py",
+        "dashboard.html",
+        "ssh_transport.py",
+        "requirements.txt",
+        "process_watch/__init__.py",
+        "process_watch/continuity.py",
+        "process_watch/detector.py",
+        "process_watch/idle.py",
+        "process_watch/probe.py",
+        "process_watch/reports.py",
+        "process_watch/service.py",
+        "process_watch/store.py"
+      ]
+    }
+  ]
+}

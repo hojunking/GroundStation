@@ -1,0 +1,22 @@
+{
+  "port": 8090,
+  "teams": [], "roles": {}, "teamStyle": {}, "paths": {}, "aliases": {},
+  "pausedTeams": [], "issues": {"quotaHours": 24, "quotaWarn": 70, "quotaBad": 90, "subagentHours": 24, "readyDays": 3},
+  "codexCare": {"notify": false}, "neonNotify": {"enabled": false},
+  "intervalMs": {
+    "agents": 30000, "files": 60000, "subagents": 60000, "quota": 60000,
+    "rules": 60000, "exp": 30000, "status": 30000, "memory": 60000,
+    "claudeCheck": 0, "codexCheck": 0, "agyUsage": 0
+  },
+  "upkeep": {"evidence": {"A3":{"check":"rules"},"A7":{"check":"inbox"}}},
+  "rulefmt": {
+    "roots": [], "ops": [], "canon": [], "common": [], "windows": {},
+    "renames":"system/renames.md", "bundleKiB":64, "warnRatio":0.8,
+    "sizesKiB":{"팀 규칙":15,"역할 카드":12,"절차":15,"상태판":4,"명부":8,"결정 기록":200,"시스템 정본":24},
+    "history":{"pollSeconds":60,"settleMinutes":5,"keepDays":30,"maxMiB":64,"kinds":["팀 규칙","역할 카드","절차","시스템 정본"]},
+    "usage":{"keep":[],"indexes":[],"days":7,"graceDays":7,"inspectors":[]},
+    "lost":{"near":0.8,"rewritten":0.5,"minChars":20,"maxLines":20,"aliases":[]},
+    "notify":{"enabled":false,"to":{},"paused":[]},
+    "load":{"days":7,"memoMinutes":10,"keepWeeks":8,"codexPctPerKibReqDay":1,"claudeTokensPerKib":1,"targets":[]}
+  }
+}

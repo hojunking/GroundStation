@@ -1,0 +1,33 @@
+# 반복 점검 목록
+
+- 종류: 절차 · 주인: {{SYS_LEAD}} · 고침: {{DATE}} (처음 만듦) · 상한: 15KB
+- 읽는 때: 점검할 때, 콘솔이 「점검」 줄을 그릴 때 · 위 문서: system\README.md
+- {{PROTECTED_LINE}}
+
+콘솔이 이 표를 읽어 지난 항목을 보인다.
+
+- 「누가」는 `사용자`, `{{SYS_LEAD}}`, `자동` 가운데 하나다.
+- 「주기」는 `매일`, `매주`, `매월`, `알림 때`, `일 생길 때` 가운데 하나다. 앞의 셋만 기한이 있다.
+- 마친 때는 여기 적지 않고 `node system/agent-console/tools/upkeep.mjs done <id> --by {{SYS_LEAD}}`로 찍는다. id는 다시 쓰지 않는다.
+- 점검은 적을수록 지켜진다. 두 달 동안 아무것도 찾지 못한 항목은 뺀다.
+
+| id | 항목 | 누가 | 주기 | 근거 |
+|---|---|---|---|---|
+| A3 | 규칙 파일 검사(상한, 머리 줄, 가리킴) | 자동 | 매일 | `tools/rulefmt-check.mjs` |
+{{#if codex}}
+| A4 | Codex thread 교체 시기와 사용 속도 | 자동 | 매일 | 콘솔 Codex care |
+{{/if}}
+| A7 | 인박스 전달 밀림 | 자동 | 매일 | 콘솔 인박스 기록 |
+{{#if sys}}
+| S1 | token 사용률 보고 | {{SYS_LEAD}} | 매일 | 콘솔 Limit 줄 |
+| S2 | 콘솔 경고 확인, 막힌 것만 사용자에게 | {{SYS_LEAD}} | 매일 | 콘솔 Issues |
+| S6 | 규칙 문서와 명부가 실제와 맞는지 | {{SYS_LEAD}} | 매주 | `system\ROLES.md`, `ROSTER.md` |
+| S10 | 오래된 상태판 | {{SYS_LEAD}} | 매주 | 팀 `_ops\status\` |
+{{/if}}
+{{#if servers}}
+| S12 | 서버 점검(디스크, 접속). 읽기만 한다 | {{SYS_LEAD}} | 매주 | 서버 모니터 |
+{{/if}}
+| S9 | hook과 설정이 설치한 대로인지 | {{SYS_LEAD}} | 매월 | 설치 도구 폴더에서 `node init.mjs check` |
+| S13 | 결정 기록 달 넘기기 | {{SYS_LEAD}} | 매월 | `system\decisions\` |
+| U1 | token을 줄일지 미룰지 정하기 | 사용자 | 알림 때 | S1 |
+| U6 | git push | 사용자 | 일 생길 때 | `git status` |

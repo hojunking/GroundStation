@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSH Server Monitor</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1220;--panel:#151e2e;--line:#2a3549;--muted:#93a3bc;--text:#e9eff9;--blue:#78aaff;--green:#51d4a0;--amber:#f6b85b;--red:#f4868c}
+*{box-sizing:border-box}body{margin:0;padding:18px;background:var(--bg);color:var(--text);font:13px/1.45 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}h1{font-size:20px;letter-spacing:-.5px;margin:0}header p{margin:3px 0 0;color:var(--muted);font-size:12px}.controls{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px}button{font:inherit;color:var(--text);background:#202c40;border:1px solid var(--line);border-radius:7px;padding:6px 11px;cursor:pointer}button:hover{border-color:var(--blue)}button:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.overview{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:10px 13px;margin-bottom:12px;border:1px solid var(--line);border-radius:9px;background:#101929;color:var(--muted);font-size:12px}.overview b{color:var(--text);font-size:16px;margin-right:4px}#sync{margin-left:auto;font-size:11px}#notice{color:var(--amber);margin-bottom:10px}#notice:empty{display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;align-items:start}.card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}.server-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.server-name{margin:0;font-size:16px;font-weight:650;letter-spacing:-.25px;overflow-wrap:anywhere}.badge{white-space:nowrap;font-size:10px;font-weight:700;letter-spacing:.3px;padding:3px 6px;border-radius:5px;background:#233044;color:var(--muted)}.online{background:#14382f;color:var(--green)}.offline{background:#40252c;color:var(--red)}.pending{background:#3c3322;color:var(--amber)}.host{color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}.server-meta{display:flex;justify-content:space-between;gap:8px;margin:7px 0 10px;font-size:11px;color:var(--muted)}.age{color:var(--green)}.age.stale{color:var(--amber)}
+.section{margin-top:11px;padding-top:9px;border-top:1px solid var(--line)}.section-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px;font-size:11px;color:var(--muted)}.section-head b{font-size:11px;color:var(--text);font-weight:600;letter-spacing:.5px}.gpu{background:#101827;border:1px solid #253147;padding:9px;border-radius:7px;margin-top:7px}.gpu:first-child{margin-top:0}.gpu-title{display:flex;gap:6px;justify-content:space-between;font-size:12px;font-weight:600}.gpu-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.temp{color:var(--muted);font-size:11px;white-space:nowrap}.metric{display:flex;justify-content:space-between;align-items:baseline;margin-top:7px;font-size:11px;color:var(--muted)}.metric strong{color:var(--text);font-size:15px;font-weight:650}.bar{height:4px;background:#2c384d;border-radius:4px;overflow:hidden;margin-top:4px}.fill{height:100%;background:var(--blue);transition:width .2s ease}.fill.warn{background:var(--amber)}.fill.danger{background:var(--red)}
+.processes{margin-top:8px;border-top:1px solid var(--line);padding-top:3px}.process{border-bottom:1px solid #222e42}.process:last-child{border-bottom:0}.process summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:5px 0;font-size:11px}.process summary::-webkit-details-marker{display:none}.process summary .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.process summary .who:before{content:'›';display:inline-block;width:10px;color:var(--muted)}.process[open] summary .who:before{content:'⌄'}.process .who b{color:#e5c978;font-weight:600}.process .pid{color:var(--muted);margin-left:5px}.process .memory{color:#cbd8ed}.command{margin:0 0 6px;padding:7px;background:#0c1320;border-radius:5px;color:#bdcce1;font:10px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.empty{font-size:11px;color:var(--muted);padding:4px 0}.error{color:var(--red);background:#30202b;padding:6px 8px;border-radius:5px;font-size:11px;overflow-wrap:anywhere;margin:7px 0}.disk{margin-top:7px}.disk-row{display:flex;justify-content:space-between;gap:8px;font-size:11px}.mount{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.capacity{white-space:nowrap;color:var(--muted)}.foot{font-size:10px;color:var(--muted);margin-top:10px;padding-top:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}.ram-value{font-size:13px;font-weight:600}.ram-value small{font-weight:400;color:var(--muted);font-size:11px}.ram-row{display:flex;justify-content:space-between;gap:6px}.resource-time{font-size:10px;white-space:nowrap}.resource-time.stale{color:var(--amber)}
+.card{position:relative}.card.idle{border-color:#79ffd0;background:#183d32}.card.idle::before{content:'';position:absolute;inset:0;border-radius:inherit;background:#79ffd0;box-shadow:0 0 28px #51d4a088;pointer-events:none;opacity:.04;animation:idle-pulse 2s ease-in-out infinite;will-change:opacity}.card.idle::after{content:'';position:absolute;inset:-1px;border:3px solid #79ffd0;border-radius:inherit;pointer-events:none}.card.idle .server-name{color:#b9ffe4}.card.idle .gpu{background:#102820;border-color:#397e64}.card.idle .section,.card.idle .foot{border-color:#438268}.badge.idle-label{background:#86ffd1;color:#082c20;font-size:11px;padding:5px 8px}.idle-hint{display:flex;align-items:center;gap:10px;color:#092b20;background:#86ffd1;border-radius:6px;padding:11px 10px;margin:0 0 10px}.idle-hint .idle-icon{font-size:27px;line-height:1;font-weight:800}.idle-hint strong{display:block;font-size:17px;letter-spacing:-.4px}.idle-hint small{display:block;font-size:11px;margin-top:2px}#idle-count{color:#85efc6}@keyframes idle-pulse{0%,100%{opacity:.02}50%{opacity:.22}}.motion-paused .card.idle::before{animation:none;opacity:.12;will-change:auto}@media(prefers-reduced-motion:reduce){.card.idle::before{animation:none;opacity:.12;will-change:auto}}
+@media(min-width:1800px){.grid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}}@media(max-width:580px){body{padding:10px}.grid{grid-template-columns:1fr}.controls{gap:8px}.overview{gap:12px}#sync{width:100%;margin-left:0}.card{padding:11px}}
+.reports{margin-top:14px;border:1px solid var(--line);border-radius:9px;padding:11px 13px;background:#101929}.reports h2{font-size:13px;margin:0}.reports-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:7px}#watch-state{font-size:11px;color:var(--muted)}.report summary{cursor:pointer;padding:8px 0;font-size:12px;border-top:1px solid var(--line)}.report .command{font-size:11px}.report-state{color:var(--amber);margin-left:8px}.report-time{color:var(--muted);margin-left:8px}
+</style>
+</head>
+<body>
+<header><div><h1>Server Monitor</h1><p>GPU __GPU_SECONDS__초 · 디스크 / RAM __RESOURCE_MINUTES__분 · 종료 감지 백그라운드 실행</p></div><div class="controls"><span>LOCAL · 127.0.0.1</span><button id="pause" type="button" title="화면만 정지하며 서버 수집과 종료 감지는 계속합니다">화면 일시정지</button></div></header>
+<div class="overview"><span><b id="online">–</b>온라인</span><span><b id="gpu-count">–</b>GPU</span><span><b id="process-count">–</b>작업</span><span title="GPU 연산 프로세스 없음 또는 모든 GPU 사용률 0%가 설정 시간 동안 지속된 서버"><b id="idle-count">–</b>GPU 유휴 서버</span><span id="sync">서버 목록 불러오는 중…</span></div>
+<div id="notice" role="status"></div><main id="app" class="grid"></main>
+<section class="reports" aria-label="GPU 프로세스 종료 보고서"><div class="reports-head"><h2>최근 종료 보고서</h2><span id="watch-state">종료 감지 상태 확인 중…</span></div><div id="reports"><div class="empty">보고서 불러오는 중…</div></div></section>
+<script>
+const GPU_SECONDS=__GPU_SECONDS__, RESOURCE_SECONDS=__RESOURCE_SECONDS__, POLL_MS=500;
+const app=document.getElementById('app'), cards=new Map(), cardState=new WeakMap();
+let paused=false, timer=null, inFlight=false, lastServers=null, reportMarkup=null;
+const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
+const number=value=>{const n=Number(value);return Number.isFinite(n)?n:0};
+const percent=value=>Math.max(0,Math.min(100,number(value)));
+const bar=value=>{const p=percent(value);return `<div class="bar"><div class="fill ${p>=90?'danger':p>=80?'warn':''}" style="width:${p}%"></div></div>`};
+const clock=value=>value?new Date(value*1000).toLocaleTimeString('ko-KR',{hour12:false}):'수집 대기';
+const gib=value=>(number(value)/1048576).toFixed(1);
+function resourceTime(s,name){const t=s.resource_updated_at?.[name],stale=t&&(!s.online||s.resource_errors?.[name]||Date.now()/1000-t>RESOURCE_SECONDS);return `<span class="resource-time ${stale?'stale':''}" title="마지막 수집 시간${stale?' · 이전 값':''}">${stale?'이전 값 · ':''}${clock(t)}</span>`}
+function error(value){return value?`<div class="error">${esc(value)}</div>`:''}
+function isGpuIdle(s){
+ const timestamp=Number(s.gpu_updated_at),age=Date.now()/1000-timestamp;
+ if(!s.online||s.loading||s.error||s.gpu_idle!==true||!Number.isFinite(timestamp)||timestamp<=0||age>Math.max(8,GPU_SECONDS*3)||!Array.isArray(s.gpus)||!s.gpus.length)return false;
+ return true;
+}
+function renderCard(s,open){
+ const gpus=s.gpus||[],jobs=gpus.reduce((n,g)=>n+(g.processes||[]).length,0),age=s.gpu_updated_at?Math.max(0,Math.floor(Date.now()/1000-s.gpu_updated_at)):null;
+ const waiting=s.online&&s.gpu_process_gap>0&&jobs===0,idle=isGpuIdle(s),stale=s.online&&age!==null&&age>Math.max(8,GPU_SECONDS*3),label=s.loading?'수집 중':stale?'지연':idle?'GPU 유휴':waiting?(s.case_transition_pending?'전환 대기':s.gpu_gap_alive===s.gpu_process_gap?'GPU 대기':'확인 대기'):s.online?'ONLINE':'접속 실패';
+ let html=`<div class="server-head"><h2 class="server-name">${esc(s.name)}</h2><span class="badge ${s.loading||stale?'pending':idle?'online idle-label':s.online?'online':'offline'}">${label}</span></div><div class="host" title="${esc(s.host)} / ${esc(s.hostname)}">${esc(s.host)}${s.hostname?' / '+esc(s.hostname):''}</div><div class="server-meta"><span>GPU ${gpus.length} · 작업 ${jobs}</span><span class="age ${stale?'stale':''}" title="마지막 GPU 수집: ${clock(s.gpu_updated_at)}">${age===null?'수집 대기':age+'초 전'}</span></div>${idle?`<div class="idle-hint"><span class="idle-icon" aria-hidden="true">Ⅱ</span><div><strong>${s.gpu_idle_reason==='no_compute_processes'?'GPU 연산 작업 없음':'GPU 사용 없음'}</strong><small>${s.gpu_idle_reason==='no_compute_processes'?'연산 프로세스 없음':'사용률 0%'} · ${esc(s.gpu_idle_for_seconds)}초 지속</small><small>GPU 프로세스 ${jobs}개${jobs?' · 실행 상태는 목록 확인':''}</small></div></div>`:''}${error(s.error)}`;
+ if(!idle&&s.online&&!s.error&&!stale&&Math.max(s.gpu_zero_seconds||0,s.gpu_no_process_seconds||0)>0)html+=`<div class="empty">${s.gpu_no_process_seconds>s.gpu_zero_seconds?'GPU 연산 작업 없음':'GPU 0%'} 지속 확인 중 · ${esc(Math.max(s.gpu_zero_seconds||0,s.gpu_no_process_seconds||0))} / ${esc(s.gpu_idle_seconds)}초</div>`;
+ if(s.online&&s.case_transition_pending>0)html+=`<div class="empty">${esc(s.case_transition_pending)}개 프로세스 재개 확인 중 · 종료 유예 ${esc(s.exit_grace_seconds)}초</div>`;
+ else if(waiting)html+=`<div class="empty">${s.gpu_gap_alive===s.gpu_process_gap?'GPU 사용 공백 · OS 프로세스 생존 확인':'프로세스 상태 재확인 중'}</div>`;
+ if(!gpus.length) html+=`<div class="empty">${s.loading?'첫 상태를 수집하고 있습니다…':s.online?'GPU 데이터 없음':'서버 연결을 확인해주세요.'}</div>`;
+ for(const g of gpus){
+  const used=number(g.mem_used),total=number(g.mem_total),mp=total?used/total*100:0,name=String(g.name).replace(/^NVIDIA (GeForce )?/,'');
+  html+=`<div class="gpu"><div class="gpu-title"><span class="gpu-name" title="${esc(g.name)}">${esc(g.index)} · ${esc(name)}</span><span class="temp">${esc(g.temp)}°C</span></div><div class="metric"><span>GPU 사용률</span><strong>${esc(g.util)}%</strong></div>${bar(g.util)}<div class="metric"><span>VRAM</span><span>${(used/1024).toFixed(1)} / ${(total/1024).toFixed(1)} GiB · ${Math.round(mp)}%</span></div>${bar(mp)}`;
+  if(g.processes?.length){html+='<div class="processes">';for(const p of g.processes){const key=`${g.uuid}:${p.pid}`;html+=`<details class="process" data-key="${esc(key)}" ${open.has(key)?'open':''}><summary title="클릭하면 전체 실행 명령 표시"><span class="who"><b>${esc(p.user)}</b><span class="pid">${esc(p.pid)}</span></span><span class="memory">${esc(p.used_memory)} MB</span></summary><pre class="command">실행 시간 ${esc(p.etime)}\n${esc(p.cmd||p.process_name)}</pre></details>`}html+='</div>'}else html+='<div class="empty">실행 중인 GPU 작업 없음</div>';
+  html+='</div>';
+ }
+ html+=`<section class="section"><div class="section-head"><b>RAM</b>${resourceTime(s,'ram')}</div>${error(s.resource_errors?.ram)}`;
+ if(s.ram)html+=`<div class="ram-row"><span class="ram-value">${gib(s.ram.used_kib)} <small>/ ${gib(s.ram.total_kib)} GiB</small></span><span>${s.ram.percent}%</span></div>${bar(s.ram.percent)}`;
+ else html+='<div class="empty">데이터 없음</div>';
+ html+=`</section><section class="section"><div class="section-head"><b>DISK</b>${resourceTime(s,'disk')}</div>${error(s.resource_errors?.disk)}`;
+ if(!s.disks?.length)html+='<div class="empty">데이터 없음</div>';
+ for(const d of s.disks||[])html+=`<div class="disk" title="${esc(d.device)} · 여유 ${esc(d.avail)}"><div class="disk-row"><span class="mount" title="${esc(d.mount)}">${esc(d.mount)}</span><span class="capacity">${esc(d.used)} / ${esc(d.size)} · ${esc(d.percent)}</span></div>${bar(d.percent_num)}</div>`;
+ const users=(s.users||[]).map(u=>`${esc(u.name)} (${esc(u.count)})`).join(', ');
+ html+=`</section><div class="foot">${esc(s.uptime||'가동 시간 확인 중')}<br>로그인 ${users||'없음'}</div>`;
+ return html;
+}
+function render(servers){
+ const keys=new Set();let gpuCount=0,processCount=0;
+ for(const s of servers){const key=s.name;keys.add(key);gpuCount+=(s.gpus||[]).length;processCount+=(s.gpus||[]).reduce((n,g)=>n+(g.processes||[]).length,0);let card=cards.get(key);if(!card){card=document.createElement('article');card.className='card';card.dataset.server=key;cards.set(key,card);app.appendChild(card)}card.classList.toggle('idle',isGpuIdle(s));
+  const age=s.gpu_updated_at?Math.max(0,Math.floor(Date.now()/1000-s.gpu_updated_at)):null;
+  const {collecting,...display}=s;
+  const signature=JSON.stringify([display,age!==null&&age>Math.max(8,GPU_SECONDS*3),['ram','disk'].map(k=>Date.now()/1000-(s.resource_updated_at?.[k]||0)>RESOURCE_SECONDS)]);
+  if(cardState.get(card)!==signature){const open=new Set([...card.querySelectorAll('details[open]')].map(d=>d.dataset.key));card.innerHTML=renderCard(s,open);cardState.set(card,signature);}
+  else{const ageNode=card.querySelector('.age'),text=age===null?'수집 대기':age+'초 전';if(ageNode&&ageNode.textContent!==text)ageNode.textContent=text;}
+}
+ for(const [key,card] of cards)if(!keys.has(key)){card.remove();cards.delete(key)}
+ document.getElementById('online').textContent=`${servers.filter(s=>s.online).length} / ${servers.length}`;
+ document.getElementById('gpu-count').textContent=gpuCount;document.getElementById('process-count').textContent=processCount;
+ document.getElementById('idle-count').textContent=servers.filter(isGpuIdle).length;
+ if(!servers.length)document.getElementById('notice').textContent='모니터링할 SSH 서버가 없습니다.';
+}
+async function poll(){
+ if(paused||inFlight)return;inFlight=true;const started=performance.now();
+ try{const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error(`HTTP ${response.status}`);const servers=await response.json();lastServers=servers;document.getElementById('notice').textContent='';render(servers);if(!paused)document.getElementById('sync').textContent=`화면 동기화 ${Math.round(performance.now()-started)} ms · ${clock(Date.now()/1000)}`;}
+ catch(error){if(lastServers)render(lastServers);document.getElementById('notice').textContent='상태 수신 실패 · '+error.message;}
+ finally{inFlight=false;if(!paused)timer=setTimeout(poll,POLL_MS);}
+}
+async function pollReports(){
+ if(paused)return;
+ try{
+  const responses=await Promise.all(['/api/monitoring','/api/events?limit=20'].map(url=>fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)})));
+  if(responses.some(r=>!r.ok))throw Error('보고서 API 응답 오류');
+  const [health,events]=await Promise.all(responses.map(r=>r.json()));
+  const issue=health.error||Object.values(health.report_errors||{}).join(' · ');
+  const running=health.running&&health.last_tick&&Date.now()/1000-health.last_tick<10;
+  const deliveries=health.deliveries||{},deliveryIssues=(deliveries.failed||0)+(deliveries.unknown||0);
+  document.getElementById('watch-state').textContent=`${issue||(!running?'감지 상태 확인 필요':`추적 ${health.tracked_processes}개 · 종료 유예 ${health.exit_grace_seconds}초${health.pending_exits?` · 재개 대기 ${health.pending_exits}개`:''}`)} · ${health.notification_status||'알림 상태 미확인'}${deliveryIssues?` · 전송 확인 필요 ${deliveryIssues}건`:''}`;
+  const container=document.getElementById('reports'),open=new Set([...container.querySelectorAll('details[open]')].map(d=>d.dataset.id));
+  const states={disabled:'로컬 저장',pending:'전송 대기',sending:'전송 중',sent:'전송 도구 성공',failed:'전송 실패',unknown:'수신 여부 확인 필요'};
+  const html=events.length?events.map(e=>`<details class="report" data-id="${esc(e.event_id)}" ${open.has(e.event_id)?'open':''}><summary><b>${esc(e.server)}</b> · ${esc(e.user)} · PID ${esc(e.pid)}<span class="report-time">${esc(new Date(e.detected_at*1000).toLocaleString('ko-KR'))}</span><span class="report-state">종료 · 결과 미확인 / ${esc(states[e.delivery]||e.delivery)}</span></summary><pre class="command">${esc(e.message)}${e.delivery_error?'\n전송 상태: '+esc(e.delivery_error):''}</pre></details>`).join(''):'<div class="empty">아직 확인된 종료가 없습니다. 관측한 GPU 프로세스의 실제 종료를 기록합니다. 정상 완료/오류 구분에는 작업 로그 또는 종료 코드가 필요합니다.</div>';
+  if(reportMarkup!==html){container.innerHTML=html;reportMarkup=html;}
+ }catch(error){document.getElementById('watch-state').textContent='종료 보고서 수신 실패 · '+error.message;}
+}
+document.getElementById('pause').addEventListener('click',()=>{paused=!paused;document.body.classList.toggle('motion-paused',paused);document.getElementById('pause').textContent=paused?'화면 갱신 재개':'화면 일시정지';clearTimeout(timer);if(paused)document.getElementById('sync').textContent='화면 정지 · 백그라운드 수집 계속';else{poll();pollReports();}});
+poll();
+pollReports();setInterval(pollReports,5000);
+</script>
+</body>
+</html>

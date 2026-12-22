@@ -1,0 +1,5 @@
+{
+  "solo": {"system":false,"minimum":1,"roles":["lead","developer"],"modules":["console","inbox"]},
+  "team": {"system":true,"minimum":1,"roles":["lead","manager","developer"],"modules":["console","inbox"]},
+  "lab": {"system":true,"minimum":2,"roles":["lead","manager","developer"],"modules":["console","inbox","queue","monitor"]}
+}

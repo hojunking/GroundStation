@@ -1,0 +1,33 @@
+# Team types
+
+- 종류: 시스템 정본 · 주인: {{SYS_LEAD}} · 고침: {{DATE}} (처음 만듦) · 상한: 24KB
+- 읽는 때: 콘솔이 역할 그래프를 그릴 때, 직책을 더하거나 바꿀 때 · 위 문서: system\ROLES.md
+- {{PROTECTED_LINE}}
+
+콘솔이 읽는 표다. 세 표의 머리 행과 열 순서는 바꾸지 않는다.
+
+## Teams
+
+| team | kind | abbr |
+|---|---|---|
+{{TEAM_TYPE_ROWS}}
+
+## Kinds
+
+| kind | frame | place | hide | name |
+|---|---|---|---|---|
+| system | band | top | closed rows, full IDs | `SYS-<sub>-<role>`, team lead `SYS-lead` |
+| task | card | body | closed rows, full IDs | `<abbr>-<sub>-<role>`, team lead `<abbr>-lead` |
+
+## Roles
+
+| kind | role | layer | aliases | token |
+|---|---|---|---|---|
+| system | lead | 0 | 총괄 | lead |
+| system | manager | 1 | 매니저 | manager |
+| system | developer | 2 | 구현자 | developer |
+| system | researcher | 1 | 연구자 | researcher |
+| task | lead | 0 | 총괄 | lead |
+| task | manager | 1 | 매니저 | manager |
+| task | developer | 2 | 구현자 | developer |
+| task | researcher | 1 | 연구자 | researcher |

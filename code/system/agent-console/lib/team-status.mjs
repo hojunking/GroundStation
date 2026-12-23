@@ -61,7 +61,7 @@ export function teamBoard(team,state,issues,now,teams) {
   if(work==='ledger')parts.push(section('작업 장부 최근 5건',(jobs??[]).slice(0,5).map(j=>j.readError?'읽기 오류':clean(j.start)+' · '+clean(j.name)+' · '+clean(j.by)+' · '+clean(j.rc)),'장부 기록 없음',!!jobs));
   parts.push(section('세션',nodes.filter(n=>!n.archived && n.rosterStatus!=='닫힘' && n.id).map(n=>{
     if(n.observation)return clean(n.role,24)+' · '+clean(n.name,32)+' · '+n.rosterStatus+' · '+n.observation;
-    const m=meter?.sessions?.find(s=>s.provider===n.kind && s.id.startsWith(n.id));
+    const m=meter?.sessions?.find(s=>!s.parent && s.provider===n.kind && s.id.startsWith(n.id));
     const localAt=Date.parse(n.context?.at), useMeter=m?.at!=null && (!Number.isFinite(localAt) || m.at>=localAt);
     const at=useMeter?m.at:Number.isFinite(localAt)?localAt:null;
     const ctx=useMeter?m.context:n.context?.tokens;

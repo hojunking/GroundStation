@@ -26,7 +26,7 @@ function autoSettings() {
 }
 const databasePath = resolve(process.env.EXP_OPERATOR_DB || fileURLToPath(new URL('./experiments.sqlite', import.meta.url)));
 const iso = ms => new Date(ms).toISOString();
-const minute = 60000, pidProbeMinutes = 10, waiterProbeMinutes = 5, gpuIdleFlagMinutes = 60;
+const minute = 60000, pidReuseGraceMinutes = 10, pidProbeMinutes = 5, pidIdleMinutes = 2, gpuIdleFlagMinutes = 60;
 const startGraceMinutes = 60, overrunFactor = 2, unfinishedHours = 24, spawnGraceMinutes = 3;
 const projectTeams = new Map(Object.entries(settings.project_teams ?? {}));
 
@@ -840,8 +840,13 @@ function waitingDevices(db) {
 function needsPidProbe(r, window, now, waiting) {
   if (!window || r.spawn_pending || !hasPid(r)) return false;
   const elapsed = r.pid_probe ? now - Date.parse(r.pid_probe.at) : Infinity;
-  if (r.gpu.some(gpu => waiting.has(deviceKey(r.host, gpu)))) return elapsed >= waiterProbeMinutes * minute;
-  return window.idleUntil - window.idleSince >= settings.idle_minutes * minute && elapsed > pidProbeMinutes * minute;
+  const waiter = r.gpu.some(gpu => waiting.has(deviceKey(r.host, gpu)));
+  const idle = window.idleUntil - window.idleSince;
+  // A lost foreground runner retains its previous fallback schedule.
+  if (r.run?.mode === 'foreground' && !waiter) return idle >= settings.idle_minutes * minute && elapsed > 10 * minute;
+  // An unknown sample restarts the idle window, not the retry clock.
+  if (r.run?.mode !== 'foreground' && r.pid_probe?.result === 'error') return elapsed >= pidIdleMinutes * minute;
+  return (waiter || idle >= pidIdleMinutes * minute) && elapsed >= pidProbeMinutes * minute;
 }
 
 async function probePid(r, now) {
@@ -857,10 +862,11 @@ async function probePid(r, now) {
           const value = stdout.trim();
           if (error?.code === 1 && !error.killed && !value) return resolve({...result,result:'gone'});
           if (!error && /^\d+$/.test(value) && Number.isSafeInteger(Number(value))) {
-            const reused = Number(value)*1000 < now-Date.parse(r.started_at)-pidProbeMinutes*minute;
+            const reused = Number(value)*1000 < now-Date.parse(r.started_at)-pidReuseGraceMinutes*minute;
             return resolve({...result,result:reused ? 'gone' : 'alive', ...(reused && {detail:'pid 재사용'})});
           }
-          resolve({...result,result:'error',detail:(stderr.trim() || error?.message || 'Invalid ps output').slice(0,160)});
+          const reason = error?.killed ? 'timeout 20s' : error ? 'exit '+error.code : 'Invalid ps output';
+          resolve({...result,result:'error',detail:[reason,stderr.trim()].filter(Boolean).join(' · ').slice(0,160)});
         });
     });
   } catch (e) { return {...result,result:'error',detail:e.message.slice(0,160)}; }

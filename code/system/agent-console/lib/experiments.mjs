@@ -47,7 +47,7 @@ function hostProcesses(server, host, rules, canonical, exceptions) {
         const key=JSON.stringify([rule.name,p.pid]);
         if (!exempt.has(key)) {
           const start=server.observed*1000-elapsedSeconds(p.elapsed)*1000;
-          exempt.set(key,{host:server.name,gpus:[],pid:p.pid,name:rule.name,start:Number.isFinite(start)?start:null});
+          exempt.set(key,{host:server.name,gpus:[],pid:p.pid,name:rule.name,owner:rule.owner,start:Number.isFinite(start)?start:null});
         }
         exempt.get(key).gpus.push(String(gpu.index));
         continue;

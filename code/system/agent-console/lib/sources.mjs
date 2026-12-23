@@ -99,7 +99,15 @@ export async function config(requested = process.env.EXP_OPERATOR_DB, file = pat
      (cfg.neonNotify.enabled!==undefined && typeof cfg.neonNotify.enabled!=='boolean'))
     throw Error('neonNotify.enabled 값은 true 또는 false여야 합니다.');
   cfg.neonNotify.enabled??=true;
-  cfg.issues={handoffMinutes:15,inboxStaleMinutes:10,longOpenDays:3,...memoryDefaults,...cfg.issues};
+  cfg.issues={handoffMinutes:15,inboxStaleMinutes:10,longOpenDays:3,settleMinutes:5,unfinishedWarnDays:3,
+    diskWarnPct:90,diskBadPct:95,...memoryDefaults,...cfg.issues};
+  const {diskWarnPct,diskBadPct}=cfg.issues;
+  if(![diskWarnPct,diskBadPct].every(n=>Number.isSafeInteger(n) && n>=1 && n<=100) || diskBadPct<=diskWarnPct)
+    throw Error('issues.diskWarnPct와 issues.diskBadPct는 1~100 정수이고 diskBadPct가 더 커야 합니다.');
+  if(!Number.isSafeInteger(cfg.issues.settleMinutes) || cfg.issues.settleMinutes<0)
+    throw Error('issues.settleMinutes는 0 이상의 정수여야 합니다.');
+  if(!Number.isSafeInteger(cfg.issues.unfinishedWarnDays) || cfg.issues.unfinishedWarnDays<=0)
+    throw Error('issues.unfinishedWarnDays는 양의 정수여야 합니다.');
   if(!Number.isSafeInteger(cfg.issues.inboxStaleMinutes) || cfg.issues.inboxStaleMinutes<=0)
     throw Error('issues.inboxStaleMinutes는 양의 정수여야 합니다.');
   if(!Number.isSafeInteger(cfg.issues.longOpenDays) || cfg.issues.longOpenDays<=0)
@@ -126,6 +134,9 @@ export async function config(requested = process.env.EXP_OPERATOR_DB, file = pat
     throw Error('tokenWeeks.claudeAnchor의 요일(0–6)과 KST 시각(HH:mm) 확인 필요');
   cfg.context ??= {};
   cfg.context.compactTokens ??= 300000;
+  if(cfg.context.compactIdleMinutes===undefined)cfg.context.compactIdleMinutes=10;
+  if(!Number.isSafeInteger(cfg.context.compactIdleMinutes) || cfg.context.compactIdleMinutes<=0)
+    throw Error('context.compactIdleMinutes는 양의 정수여야 합니다.');
   cfg.context.idleCompactTokens ??= 200000;
   if (cfg.context.compactHintHour===undefined) cfg.context.compactHintHour=17;
   if (!Number.isInteger(cfg.context.compactHintHour) || cfg.context.compactHintHour<0 || cfg.context.compactHintHour>23)

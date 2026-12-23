@@ -1,5 +1,6 @@
 import {elapsed as minutesText,fullTime} from './format.mjs';
 import { roleParts, sessionModel } from './hierarchy.mjs';
+import { latestFinish } from './schedule.mjs';
 
 export function rosterMarks(teams=[]) {
   const byKey=new Map(),byName=new Map(),byTeam=new Map();
@@ -69,6 +70,16 @@ export function upkeepRequests(judgments,later={},now=Date.now()) {
       instruction:instructions.join(' ')});
   }
   return requests;
+}
+
+export function finishedExperiments(experiments=[],seen={},now=Date.now()) {
+  return experiments.filter(({id,status,ended_at})=>{
+    if(!['ended','done','failed'].includes(status))return false;
+    const age=now-Date.parse(ended_at);
+    if(!(age>=0 && age<86400000))return false;
+    const previous=seen[id];
+    return !previous || (status==='failed' && previous.status!=='failed');
+  }).sort(latestFinish);
 }
 
 export function waitingOnYou(state,judgments,seen={},now=Date.now(),later={}) {

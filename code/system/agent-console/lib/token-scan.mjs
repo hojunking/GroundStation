@@ -130,13 +130,43 @@ function codexCalls(p) {
     calls.push({patch:m[1][0]==='\x60'?m[1].slice(1,-1):literal(m[1])});
   return calls;
 }
+const metaLimit=1024*1024;
+function codexParent(event) {
+  const {source,parent_thread_id:id}=event?.payload ?? {};
+  return event?.type==='session_meta' && source?.subagent && typeof id==='string' && uuid.test(id)
+    ? id.toLowerCase() : null;
+}
+
+// Existing cursors start past the metadata. An unfinished line must be retried.
+export function readCodexParent(file) {
+  const buf=Buffer.allocUnsafe(64*1024),pieces=[];
+  let fd;
+  try {
+    fd=openSync(file,'r');
+    for(let size=0;size<=metaLimit;){
+      const n=readSync(fd,buf,0,Math.min(buf.length,metaLimit+1-size),size);
+      if(!n)return undefined;
+      const chunk=buf.subarray(0,n),end=chunk.indexOf(10);
+      if(end>=0)return codexParent(JSON.parse(Buffer.concat([...pieces,chunk.subarray(0,end)])));
+      pieces.push(Buffer.from(chunk));
+      size+=n;
+    }
+    return null;
+  } catch(e) {return e instanceof SyntaxError?null:undefined;}
+  finally {if(fd!==undefined)closeSync(fd);}
+}
+
 function consume(line,offset,f,state,cutoff,sql) {
   const claude=f.provider==='Claude';
   const gemini=f.provider==='Gemini';
+  const header=offset===0 && f.provider==='Codex' && sql.parents && !sql.parents.has(f.session);
   const tags=gemini?geminiTags:claude?claudeTags:codexTags;
-  if(!tags.some(tag=>line.includes(tag)))return;
   let e;
-  try {e=JSON.parse(line);} catch {return;}
+  if(tags.some(tag=>line.includes(tag))){
+    try {e=JSON.parse(line);} catch {}
+  }
+  if(header)sql.parents.set(f.session,line.length<=metaLimit?codexParent(e):null);
+  if(!e)return;
   if(gemini && typeof e?.created_at!=='string')return;
   const at=Date.parse(gemini?e.created_at:e?.timestamp);
   if(!Number.isFinite(at))return;
@@ -159,7 +189,7 @@ function consume(line,offset,f,state,cutoff,sql) {
     if (cwd!=null && at>=sql.readStart) sql.cwd.run(f.session,f.provider,cwd,at,at);
     return cwd;
   }
-  if (!claude && ['session_meta','turn_context'].includes(e.type) && p && 'cwd' in p) state.cwd=localCwd(p.cwd,sql);
+  if (!claude && ['session_meta','turn_context'].includes(e.type) && p && typeof p==='object' && 'cwd' in p) state.cwd=localCwd(p.cwd,sql);
   const cwd=claude?observeCwd(e.cwd):state.cwd;
   if (!claude && cwd!=null && at>=sql.readStart) sql.cwd.run(f.session,f.provider,cwd,at,at);
   function savePaths(id,kind,paths,base=cwd,direct=false) {
@@ -400,7 +430,7 @@ function unchangedProvider(paths,only,previous,now){
   }
   return count===(previous.counts[only] ?? 0);
 }
-export function scanTokens(options,memo) {
+export function scanTokens(options,memo,parents=memo ? (memo.parents ??= new Map()) : new Map()) {
   const dir=path.dirname(options.file),current=currentMeterFile(dir);
   const workspace=options.paths.workspace ?? fileURLToPath(new URL('../../../',import.meta.url));
   const scope=hash(path.resolve(workspace));
@@ -426,13 +456,13 @@ export function scanTokens(options,memo) {
   const save=Date.now()-(lstatSync(snapshot,{throwIfNoEntry:false})?.mtimeMs ?? 0)>=600000;
   // Rebuild the periodic restart snapshot from the DB instead of retaining a second raw report.
   if(check && save)check.dirty=true;
-  const raw=scan({...options,file,scope,workspace,current,rebuild,check},false);
+  const raw=scan({...options,file,scope,workspace,current,rebuild,check,parents},false);
   if(raw.rebuild)return raw;
   if(path.basename(file)!==meterFilename) {
     for(const other of [meterFilename,...meterSlots]) if(other!==path.basename(file))removeSlot(path.join(dir,other));
   }
   const stamps=check?.save && stores(file,options.ledgerFile);
-  if(raw.unchanged && stamps!==previous.stores)return scanTokens(options);
+  if(raw.unchanged && stamps!==previous.stores)return scanTokens(options,undefined,parents);
   if(check?.save){
     memo.last={...check.save,stores:stamps};
   }
@@ -445,7 +475,7 @@ export function historicalUsage(paths,now=Date.now(),{geminiOnly=false}={}) {
   return scan({paths,file:':memory:',now},true,geminiOnly?geminiInventory(paths.geminiBrain):undefined);
 }
 
-function scan({paths,file,ledgerFile,now=Date.now(),ttl=60,budget=Infinity,claudeAnchor,scope,workspace,localDrives,current,rebuild,check},history,inventoryOverride) {
+function scan({paths,file,ledgerFile,now=Date.now(),ttl=60,budget=Infinity,claudeAnchor,scope,workspace,localDrives,current,rebuild,check,parents},history,inventoryOverride) {
   const started=performance.now(), cutoff=history?Number.MIN_SAFE_INTEGER:meterStart(now);
   const readStart=history?Infinity:firstDay(now)-9*86400000;
   const oldest=Math.min(cutoff,readStart);
@@ -477,6 +507,7 @@ function scan({paths,file,ledgerFile,now=Date.now(),ttl=60,budget=Infinity,claud
     }
     db.exec('COMMIT');
     const sql={
+      parents,
       workspace,localDrives,readStart,read:db.prepare('INSERT OR IGNORE INTO reads VALUES(?,?,?,?,?,?,?,?)'),
       readDir:db.prepare('INSERT INTO read_dirs VALUES(?,?,?,?) ON CONFLICT(file,dir) DO UPDATE SET last=max(last,excluded.last)'),
       cwd:db.prepare('INSERT INTO cwds VALUES(?,?,?,?,?) ON CONFLICT(session,provider,cwd) DO UPDATE SET first=min(first,excluded.first), last=max(last,excluded.last)'),
@@ -494,9 +525,18 @@ function scan({paths,file,ledgerFile,now=Date.now(),ttl=60,budget=Infinity,claud
     let bytes=0, pending=false, files=0;
     // Skip unchanged files without opening them. The saved offset is read again inside the write transaction.
     const known=new Map(db.prepare('SELECT key,identity,size,mtime,finished,offset FROM files').all().map(s=>[s.key,s]));
+    const codex=[];
     for(const f of inventoryOverride ?? inventory(paths,oldest)) {
       files++;
       const old=known.get(f.key);
+      if(parents && f.provider==='Codex'){
+        codex.push(f.session);
+        if(old?.offset && !parents.has(f.session)){
+          const parent=readCodexParent(f.file);
+          if(parent!==undefined)parents.set(f.session,parent);
+          if(check && parent)check.dirty=true;
+        }
+      }
       if(check){
         check.files.set(f.key,fingerprint(f));
         check.counts[f.provider]=(check.counts[f.provider] ?? 0)+1;
@@ -577,7 +617,9 @@ function scan({paths,file,ledgerFile,now=Date.now(),ttl=60,budget=Infinity,claud
       check.save={at:now,key,files:check.files,counts:check.counts,next:nextEvent(db,stored,now),
         quota:observed,windows:windowsKey(inputs,recent,now,claudeAnchor)};
     }
-    return {...recent,weeks,ledger,ms:Math.round(performance.now()-started),bytes,files,pending,asOf:now,...migration};
+    const links={};
+    for(const id of codex)if(parents.get(id))links[id]=parents.get(id);
+    return {...recent,parents:links,weeks,ledger,ms:Math.round(performance.now()-started),bytes,files,pending,asOf:now,...migration};
   } finally {db?.close();}
 }
 
@@ -629,7 +671,7 @@ export function readMeter(db,now,ttl=60,requests=uniqueRequests(db,firstDay(now)
       AND (newer.at,newer.offset)>(t.at,t.offset)) ORDER BY t.session`).all(now,now);
   return {...result,quota,stops};
 }
-const workerMemo={};
+const workerMemo={parents:new Map()};
 function scanAndReply(options) {
   try {
     if(options.probe){
@@ -638,7 +680,7 @@ function scanAndReply(options) {
       parentPort.postMessage({probe:options.probe,changed:!same});
       return;
     }
-    parentPort.postMessage(scanTokens(options,options.reuse?workerMemo:undefined));
+    parentPort.postMessage(scanTokens(options,options.reuse?workerMemo:undefined,workerMemo.parents));
   }
   catch(e){workerMemo.last=null;parentPort.postMessage({error:'토큰 계측 실패 · '+(e instanceof GeminiSourceError?e.message:e.code || e.name)});}
 }

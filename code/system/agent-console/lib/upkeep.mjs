@@ -250,7 +250,7 @@ function tokenLogTime(log,now,systemLead) {
 
 // fetched_at dates the successful RAM sample. detailAt belongs to the slower process scan.
 function sourceTime(source,now) {
-  if(!source?.ok || source.partial || source.error || !source.data || source.interval===0 || !steady(source,now))return null;
+  if(source?.interval===0 || typeof source?.fetched_at!=='string')return null;
   const at=Date.parse(source.fetched_at);
   return at<=now?new Date(at).toISOString():null;
 }
@@ -258,9 +258,12 @@ function sourceTime(source,now) {
 export async function readEvidence(root,specs={},workspace=root,log,now=Date.now(),pcMemory,options) {
   // The cache entry can change while the file evidence is being read.
   const memoryAt=sourceTime(pcMemory,now);
+  // Only A8 measures time since the last success, even after a failed poll.
+  const freshMemoryAt=pcMemory?.ok && !pcMemory.partial && !pcMemory.error && pcMemory.data && steady(pcMemory,now)
+    ?memoryAt:null;
   const local=await workspaceReader(workspace,undefined,options?.localDrives),files=new Map(),observed=liveEvidence();
   return Object.fromEntries(await Promise.all(Object.entries(specs).map(async ([id,spec])=>{
-    if(spec.source)return [id,spec.source==='pcMemory'?memoryAt:null];
+    if(spec.source)return [id,spec.source==='pcMemory'?(id==='A8'?memoryAt:freshMemoryAt):null];
     if(id==='A10' && spec.check==='catchup') {
       try {return [id,await catchupEvidence(root,workspace,now,options)];}
       catch(e) {return [id,{error:'팀 반영 확인 실패 · '+reason(e)}];}
@@ -312,7 +315,7 @@ async function firstSeen(root,table,now,{live,save=saveJson}) {
   return seen;
 }
 
-export function upkeepItems(table,records,evidence,now=Date.now(),seen={}) {
+export function upkeepItems(table,records,evidence,now=Date.now(),seen={},memoryStart) {
   const items=table.items.map(row=>{
     const {id,cycle}=row,hasEvidence=Object.hasOwn(evidence,id);
     const record=Object.hasOwn(records,id)?records[id]:null,auto=hasEvidence && evidence[id];
@@ -321,7 +324,8 @@ export function upkeepItems(table,records,evidence,now=Date.now(),seen={}) {
     if(firstSeenAt)row={...row,firstSeenAt};
     let last=record?{at:record.at,by:record.by,source:'record'}:null;
     if(auto?.pending || (id==='A10' && !auto))return {...row,hasEvidence,last,dueMs,overdue:false,overdueMs:0};
-    const baseline=row.side==='people' || id==='A9'?null:firstSeenAt;
+    if(id==='A8' && !auto && !last && memoryStart)row={...row,serverStartedAt:memoryStart};
+    const baseline=row.side==='people' || id==='A9'?null:row.serverStartedAt ?? firstSeenAt;
     if(auto && typeof auto==='object' && !auto.unknown) {
       const last=auto.checkedAt?{at:auto.checkedAt,by:'자동',source:'auto'}:null;
       const since=id==='A10'?auto.workedAt:id==='A7'?auto.oldestUnreadAt:auto.checkedAt ?? (auto.error?null:baseline);
@@ -347,7 +351,7 @@ export function upkeepTracker(row,roles) {
   return row.who;
 }
 
-const startedAt=row=>Date.parse(row.workedAt ?? row.oldestUnreadAt ?? row.last?.at ?? row.firstSeenAt);
+const startedAt=row=>Date.parse(row.workedAt ?? row.oldestUnreadAt ?? row.last?.at ?? row.serverStartedAt ?? row.firstSeenAt);
 const deadline=row=>startedAt(row)+row.dueMs;
 
 // The first upkeep read can finish before the concurrent scheduler query.
@@ -523,6 +527,8 @@ export function upkeepSignature(data){
 }
 
 export async function readUpkeep(cfg,root,now=Date.now(),options={}) {
+  const memoryStart=cfg.upkeep?.evidence?.A8?.source==='pcMemory' && options.pcMemory?.interval!==0 &&
+    Number.isFinite(options.serverStartedAt) && options.serverStartedAt<=now?new Date(options.serverStartedAt).toISOString():null;
   const [text,records,evidence]=await Promise.all([
     readFile(cfg.paths.maintenance,'utf8'),readRecords(cfg.paths.upkeep,cfg.roles),
     readEvidence(root,cfg.upkeep?.evidence,cfg.paths.workspace,options.log,now,options.pcMemory,
@@ -533,7 +539,7 @@ export async function readUpkeep(cfg,root,now=Date.now(),options={}) {
     !automaticCheck(row.id) || (Object.hasOwn(evidence,row.id) && (row.id!=='A4' || !cfg.tools || cfg.tools.includes('codex'))));
   const seen=await firstSeen(root,table,now,options);
   if(cfg.upkeep?.since)for(const row of table.items)seen[row.id] ??= cfg.upkeep.since;
-  const report=upkeepItems(table,records,evidence,now,seen);
+  const report=upkeepItems(table,records,evidence,now,seen,memoryStart);
   if(options.live?.() && report.items.some(r=>r.overdue))await attachNotices(root,report,now,cfg.roles);
   return report;
 }

@@ -231,7 +231,8 @@ function topLine({top,segments},esc,folders,teamAttributes) {
     const label=name==='Outside roster / Other' && top.some(t=>t.name==='Outside roster' && t.share===share)
       ?'Outside roster':name;
     const folder=folders?.(label);
-    const title=[name,Number(share.toFixed(2))+'%',fullNumber(total)+' tokens',folder!==label && folder].filter(Boolean).join(' · ');
+    const title=[name,Number(share.toFixed(2))+'%',fullNumber(total)+' tokens',folder!==label && folder,
+      name==='Outside roster / Other' && 'Sessions not on the roster'].filter(Boolean).join(' · ');
     const percent=Math.round(share)+'%';
     return '<team-share data-team="'+esc(name)+'"'+(teamAttributes?.({abbr:name}) || '')+' title="'+esc(title)+'"><span>'+esc(label)+' '+percent+'</span><span>'+percent+'</span></team-share>';
   }).join('');

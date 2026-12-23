@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="console-token" content="__CONSOLE_TOKEN__">
 <title>Ground Station</title>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/components.css">
 
@@ -13,7 +14,7 @@
 <body class="dashboard">
 <div class="app">
   <aside>
-    <div class="logo"><span class="mark" aria-hidden="true">GS</span><div><b>Ground Station</b><small>Agent &amp; GPU console</small></div></div>
+    <div class="logo"><img class="mark" src="/logo.svg" alt="" width="30" height="30"><div><b>Ground Station</b><small>Agent &amp; GPU console</small></div></div>
     <nav id="nav" aria-label="Pages">
       <a href="#overview"><span class="ico" aria-hidden="true">▤</span>Overview <span id="urgent-count" class="severity bad" hidden></span></a>
       <a href="#agents"><span class="ico" aria-hidden="true">◎</span>Agents</a>
@@ -22,7 +23,7 @@
       <a href="#sessions"><span class="ico" aria-hidden="true">≡</span>Details</a>
     </nav>
     <div class="preferences"><label class="toggle"><input type="checkbox" id="dark"><span class="sw"></span>Dark mode</label>
-    <label class="toggle"><input type="checkbox" id="notify"><span class="sw"></span>Notifications</label></div>
+    <label class="toggle" title="Desktop alerts for new waiting items, Now issues and failed experiments while this tab is in the background. No banner? Check this browser in Windows notification settings."><input type="checkbox" id="notify"><span class="sw"></span>Notifications</label></div>
   </aside>
   <main>
     <header class="top">

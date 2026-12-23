@@ -1,9 +1,9 @@
 import {elapsed,compactTokens,fullNumber,timeHtml,fullTime,stampMs} from './format.mjs';
 import {esc, ko, categoryLabel} from './labels.mjs';
 import { serverSummary } from './server-cards.mjs';
-import { waitingOnYou, upkeepRequests, olderReply, inputOnly, rosterMarks, longOpen } from './turns.mjs';
+import { finishedExperiments, waitingOnYou, upkeepRequests, olderReply, inputOnly, rosterMarks, longOpen } from './turns.mjs';
 import { teamSourceLabels, quotaFileLabel, limitTime, sessionModel, sessionState, sessionCounts, roleHints, indexedTeams, view, value, usable, failing } from './hierarchy.mjs';
-import { runnerReason, latestFinish, idleMinutes, duration, gpuState, staleGpu, fleetRows, scheduleLanes, hasTarget, queueIdleGpus, deviceExceptions } from './schedule.mjs';
+import { experimentTeam, runnerReason, latestFinish, idleMinutes, duration, gpuState, staleGpu, fleetRows, scheduleLanes, hasTarget, queueIdleGpus, deviceExceptions, gpuUsers, mergeGpuUsers } from './schedule.mjs';
 // A running older server serves the new JS files before its static route table is reloaded.
 let expCodec,providerView;
 try {expCodec=await import('./exp-parts.mjs');}
@@ -97,7 +97,18 @@ const emptyTables={
   get reports(){return 'No recent '+workPrefix('orders')+'reports · check the reports folder';},
   'disk-detail':'Disk not observed · check the server monitor'
 };
+const tokenAmounts=['Input','Cache write','Cache read','Output','Total'];
+const numericColumns={
+  sessions:['Context %','Context tokens','Total','Subagents (total)'],
+  'token-sessions':['Context','Idle for','Today total','Cold wakes 7d'],
+  'codex-threads':['Baseline'],
+  'current-weeks':[...tokenAmounts,'Limit'],
+  'past-weeks':tokenAmounts,
+  'ledger-summary':tokenAmounts
+};
 function table(id, columns, rows, placeholder = emptyTables[id] || 'No records · check the source', format = esc) {
+  const numeric=columns.map((c,i)=>id==='token-teams' || id==='ledger-teams'
+    ? i>0 : numericColumns[id]?.includes(c.label ?? c));
   const sort = sorts.get(id);
   const sorted = sort ? rows.toSorted((a, b) => sort.sign * collator.compare(
     String(valueOf(a[sort.index]) ?? ''), String(valueOf(b[sort.index]) ?? ''))) : rows;
@@ -105,8 +116,8 @@ function table(id, columns, rows, placeholder = emptyTables[id] || 'No records �
   return '<div class="scroll"><table data-table="' + esc(id) + '"><thead><tr>' + columns.map((c, i) => {
     const order = sort?.index === i ? (sort.sign === 1 ? 'ascending' : 'descending') : 'none';
     const {label,title}=typeof c==='object'?c:{label:c,title:c==='Total'?totalDefinition:null};
-    return '<th scope="col" class="sort" tabindex="0" aria-sort="' + esc(order) + '" data-col="' + esc(i) + '"'+(title?' title="'+esc(title)+'"':'')+'>' + esc(label) + '</th>';
-  }).join('') + '</tr></thead><tbody>' + sorted.map(r => '<tr data-row>' + r.map(c => '<td>' + cellHtml(c, format) +
+    return '<th scope="col" class="sort' + (numeric[i]?' num':'') + '" tabindex="0" aria-sort="' + esc(order) + '" data-col="' + esc(i) + '"'+(title?' title="'+esc(title)+'"':'')+'>' + esc(label) + '</th>';
+  }).join('') + '</tr></thead><tbody>' + sorted.map(r => '<tr data-row>' + r.map((c,i) => (numeric[i]?'<td class="num">':'<td>') + cellHtml(c, format) +
     '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' + (rows.length ? '' : empty(placeholder));
 }
 function panel(page, title, keys, draw, options = {}) {
@@ -168,8 +179,9 @@ function redraw(region, force = false) {
   $('.issues', el).innerHTML = warnings.join('');
   const content = $('.content', el);
   const old=oldestLabel(keys);
-  if (old) content.dataset.oldValue=old;
-  else delete content.dataset.oldValue;
+  const indicator=el.matches('.turns-card,.attention-card,.recommendations-card') ? $('.card-head',el) : content;
+  if (old) indicator.dataset.oldValue=old;
+  else delete indicator.dataset.oldValue;
   if (required.some(k => data(k) == null)) {
     region.html=null;
     const failed = required.find(k => view(state[k])==='lost');
@@ -321,7 +333,7 @@ function metricLink(metric,label,value,hint='') {
   const idle=metric==='running' && value!=null ? (data('exp')?.experiments ?? []).filter(r=>idleMinutes(r,Date.now())!==null).length : 0;
   const content='<span class="label">' + esc(label) + '</span><strong class="value">' + esc(value ?? (hint==='Unknown'?'Unknown':'—')) +
     '</strong><span class="hint" title="' + esc(hint) + '">' + ko(hint==='Unknown' && value==null?'':hint) + '</span>' + (idle ? statusMark('warn',idle+' GPU idle') : '');
-  const title=metric==='sessions'?' title="Registered roles · Unregistered not included"':'';
+  const title=metric==='sessions'?' title="Registered roles · Unregistered not included'+(hint?' · '+esc(hint):'')+'"':'';
   return '<a class="kpi"'+title+' href="#' + destinations[metric] + '?metric='+metric+'" data-metric="'+metric+'" data-link="' + esc(label) + '">'+content+'</a>';
 }
 let modePending=false;
@@ -454,9 +466,9 @@ const statusPanel=panel('overview', 'Status', ['exp', 'status', ...sessionSource
   const experiments='<section class="ops-experiments"><header><h3>Experiments</h3>'+
     metricLink('running','Running',exp?.counts?.running)+metricLink('queued','Queued',exp?.counts?.queued)+'</header>'+
     experimentSummary(exp?.experiments || [],fleet,now)+'</section>';
-  const machines='<section><header>'+metricLink('gpus','GPU busy',gpu,gpuHint)+'</header>'+fleetSummary(fleet,now)+'</section>';
+  const machines='<section><header><h3>GPUs</h3>'+metricLink('gpus','Busy',gpu,gpuHint)+'</header>'+fleetSummary(fleet,now)+'</section>';
   const busy=registered.filter(n=>n.status==='busy');
-  const sessions='<section class="ops-sessions"><header>'+
+  const sessions='<section class="ops-sessions"><header><h3>Sessions</h3>'+
     metricLink('busy','Active',ready?counts.active:null,counts.waiting?'Needs input '+counts.waiting:'')+
     metricLink('idle','Idle',ready?counts.idle:null)+
     metricLink('dormant','Dormant',ready?dormant.length:null,['Claude','Codex'].filter(enabled).map(p=>p+' '+dormant.filter(n=>n.kind===p).length).join(' · '))+
@@ -478,12 +490,34 @@ statusPanel.el.addEventListener('click',event=>{
   if(button)return chooseMode(button.dataset.mode);
 });
 
+export function gpuUserContext(now=Date.now()) {
+  const exp=data('exp');
+  // A partial status can be one unrelated host or disk. gpuState checks each device.
+  const ready=exp && !exp.missing && !state.exp.partial && ['exp','status'].every(key=>{
+    const source=state[key];
+    return view(source,now)==='fresh' && source.ok!==false;
+  });
+  return {records:exp?.experiments,comparison:ready?comparison:null,teams:consoleLayout?.teams ?? []};
+}
+
+export function gpuUserLabel(user,dot=false) {
+  if (user==='outside') return '<span class="gpu-outside">Outside queue</span>';
+  const {team,ids}=user;
+  const title=team+(ids.length?' · '+ids.map(id=>'#'+id).join(', '):'');
+  const mark=dot?'<i class="team-dot" aria-hidden="true"'+teamAttributes({abbr:team})+'></i>':'';
+  return '<span class="gpu-team" title="'+esc(title)+'">'+mark+esc(team)+'</span>';
+}
+
 function fleetSummary(fleet,now) {
+  const context=gpuUserContext(now);
   return '<div class="fleet-summary">'+fleet.map(h=>{
     const s=h.server,states=s?.gpus.map(g=>gpuState(s,g,now,comparison?.exceptions));
     const label=serverSummary(s,states);
-    return '<a href="#servers"><div><b>'+ko(h.key)+'</b> '+ko(h.name)+'</div><span>'+
-      (states?.length && states.every(v=>v==='free')?statusMark('ok',label,true):esc(label))+'</span></a>';
+    const users=mergeGpuUsers(s?.gpus.flatMap((g,i)=>gpuUsers(h,g,states[i],context)) ?? [],context.teams);
+    const bars=users.filter(u=>u!=='outside').map(u=>'<i'+teamAttributes({abbr:u.team})+'></i>').join('');
+    return '<a href="#servers"><i class="gpu-team-bar" aria-hidden="true">'+bars+'</i><div><b>'+ko(h.key)+'</b> '+ko(h.name)+'</div><span>'+
+      (states?.length && states.every(v=>v==='free')?statusMark('ok',label,true):esc(label))+
+      users.map(u=>' · '+gpuUserLabel(u)).join('')+'</span></a>';
   }).join('')+'</div>';
 }
 // Next rows sit beside a Start clock, so the span uses units (45m, 1.5h, 27h), not an H:MM look-alike.
@@ -690,7 +724,7 @@ function verdictList() {
     const level=levels[i], title='<span class="severity '+level+'">'+esc(levelLabel(level))+'</span>';
     return '<section class="verdict-group"><h3>'+title+'</h3>'+rows.map(render).join('')+'</section>';
   }).join('');
-  const info=visible.filter(r=>r.level==='info').sort(issueOrder);
+  const info=visible.filter(r=>r.level==='info' && !r.advice).sort(issueOrder);
   const infoGroup=info.length?'<details class="verdict-group" data-detail="info"><summary>Info '+info.length+'</summary>'+info.map(render).join('')+'</details>':'';
   const muted=judgments.filter(row=>!row.request && isMuted(row));
   const hidden=muted.length?'<details class="verdict-group" data-detail="muted"><summary>Muted '+muted.length+'</summary><ul>'+
@@ -714,7 +748,40 @@ function readSeen() {
   } catch {return {};}
 }
 let seen=readSeen(),recsOpen=store.get('gs.recs.open')==='true';
-const waitingItems=(now=Date.now())=>waitingOnYou(state,judgments,seen,now,later);
+const finishedKey='gs.seen.experiments';
+function readFinished(now=Date.now()) {
+  let saved;
+  try { saved=JSON.parse(store.get(finishedKey)) || {}; } catch { return {}; }
+  const valid=Object.entries(saved).filter(([,r])=>r && ['done','ended','failed'].includes(r.status) &&
+    Date.parse(r.ended_at)>now-DAY);
+  const recent=Object.fromEntries(valid);
+  if(valid.length!==Object.keys(saved).length)store.set(finishedKey,JSON.stringify(recent));
+  return recent;
+}
+let seenFinished=readFinished();
+function waitingItems(now=Date.now()) {
+  if(Object.values(seenFinished).some(r=>Date.parse(r.ended_at)<=now-DAY))seenFinished=readFinished(now);
+  return {turns:waitingOnYou(state,judgments,seen,now,later),
+    finished:finishedExperiments(data('exp')?.experiments,seenFinished,now)};
+}
+function finishedDevice(row) {
+  const host=row.host || row.target_host, gpu=row.gpu ?? row.target_gpu;
+  return [host && hostLabel(host).split(' ')[0],gpu?.length?'GPU '+gpu.join(', '):''].filter(Boolean).join(' ');
+}
+function finishedRow(row) {
+  const {id,status,ended_at}=row;
+  const label={done:'Done',ended:'Ended',failed:'Failed'}[status];
+  const team=experimentTeam(row,data('teams')?.teams || []) || 'Unknown';
+  const caption=[team,finishedDevice(row)].filter(Boolean).join(' · ');
+  const preview=[row.goal,row.result].filter(Boolean).join(' · ') || '—';
+  return '<div class="turn-row wait-row" data-finished="'+esc(id)+'">'+
+    '<span class="severity '+(status==='failed'?'bad':'info')+'">'+label+'</span>'+
+    '<span><button data-experiment="'+esc(id)+'">#'+esc(id)+'</button></span>'+
+    '<span class="row-identity" title="'+esc(caption)+'"'+teamAttributes({abbr:team})+'><span>'+ko(caption)+'</span></span>'+
+    '<span class="muted">'+issueTime(ended_at)+' · '+age(ended_at)+' ago</span>'+
+    '<span class="wait-preview" lang="ko" title="'+esc(preview)+'">'+esc(preview)+'</span>'+
+    '<span class="wait-actions"><button data-seen-exp="'+esc(id)+'" data-status="'+status+'" data-ended="'+esc(ended_at)+'">Seen</button></span></div>';
+}
 const checkedClock=()=>checkedAt?timeHtml(Date.parse(checkedAt))+' KST':'—';
 const replyTime=item=>'Replied '+limitTime(item.since);
 function waitingRow(item,marks,older=false) {
@@ -751,21 +818,28 @@ attention.el.addEventListener('click',event=>{
   store.set(muteKey,JSON.stringify([...localMutes]));
   redrawMutes();
 });
-const turns=panel('overview','Waiting on you',['agents','rollouts','teams','quota','tokens','contexts','index','muted'],()=>{
-  const now=Date.now(),items=waitingItems(now);
-  if (!items.length) return '<p class="muted turn-empty">Nothing waiting · Checked '+checkedClock()+'</p>';
+const turns=panel('overview','Waiting on you',['agents','rollouts','teams','quota','tokens','contexts','index','muted','exp'],()=>{
+  const now=Date.now(),{turns:items,finished}=waitingItems(now);
+  if (!items.length && !finished.length) return '<p class="muted turn-empty">Nothing waiting · Checked '+checkedClock()+'</p>';
   const marks=rosterMarks(data('teams')?.teams);
   const {current=[],older=[]}=Object.groupBy(items,item=>olderReply(item,now)?'older':'current');
   const replies=current.filter(i=>i.kind==='reply').length;
-  const requests=current.filter(i=>i.kind==='request').length,urgent=current.length-requests;
-  const summary=(urgent?'<span class="severity bad">Now '+urgent+'</span> · Question '+(urgent-replies)+' · Reply '+replies:'')+
-    (requests?(urgent?' · ':'')+'Request '+requests:'');
+  const requests=current.filter(i=>i.kind==='request').length;
+  const failed=finished.filter(r=>r.status==='failed').length;
+  const questions=current.length-requests-replies,urgent=questions+replies+failed;
+  const summary=[urgent && '<span class="severity bad">Now '+urgent+'</span> · Question '+questions+' · Reply '+replies,
+    requests && 'Request '+requests,failed && 'Failed '+failed,
+    finished.length>failed && 'Finished '+(finished.length-failed)].filter(Boolean).join(' · ');
+  const visible=finished.length>4?3:finished.length;
   return '<div class="wait-summary">'+summary+
-    (replies || older.length?'<button data-all-seen>All seen</button>':'')+
+    (replies || older.length || finished.length?'<button data-all-seen>All seen</button>':'')+
     '<small>Checked '+checkedClock()+' · '+(requests?'Later and Seen are':'Seen is')+' kept in this browser</small></div>'+
-    '<div class="wait-list">'+current.map(item=>waitingRow(item,marks)).join('')+'</div>'+
+    '<div class="wait-list">'+current.map(item=>waitingRow(item,marks)).join('')+
     (older.length?'<details data-detail="older-replies"><summary>Older replies ('+older.length+')</summary>'+
-      older.map(item=>waitingRow(item,marks,true)).join('')+'</details>':'');
+      older.map(item=>waitingRow(item,marks,true)).join('')+'</details>':'')+
+    finished.slice(0,visible).map(finishedRow).join('')+
+    (visible<finished.length?'<details data-detail="older-experiments"><summary>More experiments ('+(finished.length-visible)+')</summary>'+
+      finished.slice(visible).map(finishedRow).join('')+'</details>':'')+'</div>';
 },{required:[],clock:true});
 turns.el.classList.add('turns-card');
 turns.el.addEventListener('click',event=>{
@@ -777,20 +851,37 @@ turns.el.addEventListener('click',event=>{
     redraw(attention,true);
     return;
   }
-  const button=event.target.closest('[data-seen],[data-all-seen]');
-  if (!button) return;
+  const button=event.target.closest('button');
+  if (!button) {
+    event.target.closest('[data-finished]')?.querySelector('[data-experiment]').click();
+    return;
+  }
+  if(!button.matches('[data-seen],[data-seen-exp],[data-all-seen]'))return;
+  const all=button.hasAttribute('data-all-seen');
+  const experiments=all?$$('[data-seen-exp]',turns.el):button.hasAttribute('data-seen-exp')?[button]:[];
+  if(experiments.length) {
+    const saved=readFinished();
+    for(const {dataset:{seenExp:id,status,ended}} of experiments) {
+      if(saved[id]?.status!=='failed')saved[id]={status,ended_at:ended};
+    }
+    seenFinished=saved;
+    store.set(finishedKey,JSON.stringify(saved));
+  }
+  if(all || button.hasAttribute('data-seen'))markRepliesSeen(all?$$('[data-seen]',turns.el):[button]);
+  redraw(turns,true);
+  updateHeading();
+});
+function markRepliesSeen(rows) {
   const saved={...seen,...readSeen()};
   const current=new Set(sessionModel(state).nodes.map(n=>n.key));
   for (const key of Object.keys(saved)) if (!current.has(key)) delete saved[key];
-  for (const row of button.hasAttribute('data-all-seen')?$$('[data-seen]',turns.el):[button]) {
+  for (const row of rows) {
     const {seenNode:node,seen:seenAt}=row.dataset;
     if (current.has(node) && !(Date.parse(saved[node])>=Date.parse(seenAt))) saved[node]=seenAt;
   }
   seen=saved;
   store.set(seenKey,JSON.stringify(seen));
-  redraw(turns,true);
-  updateHeading();
-});
+}
 const recommendations=panel('overview','Recommendations',Object.keys(labels),()=>{
   const advice=judgments.filter(r=>!isMuted(r) && r.level==='info' && r.advice).sort(issueOrder);
   return '<div class="recs-summary"><small class="checked">'+advice.length+(advice.length===1?' item':' items')+
@@ -815,8 +906,9 @@ window.addEventListener('storage',event=>{
     redraw(turns,true);
     redraw(attention,true);
   }
-  if (event.key===seenKey || event.key===null) {
-    seen=readSeen();
+  if (event.key===seenKey || event.key===finishedKey || event.key===null) {
+    if(event.key!==finishedKey)seen=readSeen();
+    if(event.key!==seenKey)seenFinished=readFinished();
     redraw(turns,true);
     updateHeading();
   }
@@ -911,7 +1003,7 @@ function wakeCost(provider,id,format=compactTokens) {
   const meter=data('tokens');
   if(meter?.stale)return 'Counted at '+meterTime(meter.stale.asOf)+' KST';
   if(!meter || meter.loading)return view(state.tokens)==='lost'?'Token meter unknown':'Counting';
-  const matches=meter.sessions.filter(s=>s.provider===provider && id && s.id.startsWith(id));
+  const matches=meter.sessions.filter(s=>!s.parent && s.provider===provider && id && s.id.startsWith(id));
   const session=matches.length===1?matches[0]:null;
   let at=session?.at, context=session?.context;
   if(at==null || context==null) {
@@ -964,7 +1056,7 @@ function updateSourceSummary(region) {
 }
 function tick(manual=false) {
   if (document.hidden || (paused && !manual)) return;
-  if(Date.now()>nextReplyExpiry)updateHeading();
+  if(Date.now()>nextWaitingExpiry)updateHeading();
   if($('#p-optimization.show') && state.optimizationLog?.data?.deferred)loadExtra('optimizationLog',manual);
   if($('#p-experiments.show') && historyOpen && state.exp?.data?.historyTotal && !state.exp.detailsReady)loadExtra('exp',manual);
   const basis=$('#p-tokens.show [data-meter-as-of]');
@@ -1170,23 +1262,30 @@ const notifyToggle=$('#notify');
 const canNotify=()=>typeof Notification!=='undefined' && Notification.permission==='granted';
 notifyToggle.checked=store.get('groundstation.notify')==='true' && canNotify();
 let previousSignals=null, hiddenFinished=new Set();
+let notifyChange=0;
 notifyToggle.addEventListener('change',async()=>{
+  const change=++notifyChange;
   if (notifyToggle.checked && !canNotify()) {
     try { if(typeof Notification!=='undefined') await Notification.requestPermission(); } catch { /* Permission unavailable. */ }
+    if(change!==notifyChange)return;
     if(!canNotify()) { notifyToggle.checked=false; feedback('Browser blocked notifications'); }
   }
   store.set('groundstation.notify',String(notifyToggle.checked));
+  if(notifyToggle.checked) showNotification('notify-check','Notifications are on');
   if(document.hidden) schedulePoll();
 });
 function notify(key,body) {
   if (!notifyToggle.checked || !canNotify() || (!document.hidden && document.hasFocus())) return;
+  showNotification(key,body);
+}
+function showNotification(key,body) {
   try {
     const message=new Notification('Ground Station',{tag:key,body});
     message.onclick=()=>{window.focus();location.hash='overview';message.close();};
   } catch { feedback('Browser blocked notifications'); }
 }
 const lastReplySignal=new Map();
-function observeSignals(turns) {
+function observeSignals({turns,finished}) {
   const bad=judgments.filter(r=>!isMuted(r) && r.level==='bad' && !inputOnly(r));
   const experiments=data('exp')?.experiments;
   if(previousSignals) {
@@ -1197,9 +1296,12 @@ function observeSignals(turns) {
     }
     for(const row of bad) if(!previousSignals.bad.has(row.subject)) notify('bad/'+row.subject,row.target+' · '+row.detail);
     if(previousSignals.experiments) for(const row of experiments || []) {
-      if(previousSignals.experiments.get(row.id)===row.status) continue;
+      const prior=previousSignals.experiments.get(row.id);
+      if(prior===row.status)continue;
       if(row.status==='failed') notify('exp/'+row.id,'Experiment #'+row.id+' failed · '+row.goal);
-      if(document.hidden && ['done','failed'].includes(row.status)) hiddenFinished.add(row.id);
+      else if(!['ended','done','failed'].includes(prior) && finished.includes(row))
+        notify('exp/'+row.id,['Experiment #'+row.id+' finished',finishedDevice(row),row.goal].filter(Boolean).join(' · '));
+      if(document.hidden && ['done','ended','failed'].includes(row.status)) hiddenFinished.add(row.id);
     }
   }
   for (const item of turns) if (item.kind==='reply') lastReplySignal.set(item.action.node,item.since);
@@ -1210,11 +1312,12 @@ function clearFinished() {
   if(!document.hidden && document.hasFocus()) {hiddenFinished.clear();updateHeading();}
 }
 window.addEventListener('focus',clearFinished);
-let nextReplyExpiry=Infinity;
-function updateHeading(items=waitingItems(),now=Date.now()) {
-  const replies=items.filter(i=>i.kind==='reply' && !olderReply(i,now));
-  nextReplyExpiry=Math.min(...replies.map(i=>i.since+DAY));
-  const urgent=judgments.filter(r=>!isMuted(r) && r.level==='bad').length+replies.length;
+let nextWaitingExpiry=Infinity;
+function updateHeading({turns,finished}=waitingItems(),now=Date.now()) {
+  const replies=turns.filter(i=>i.kind==='reply' && !olderReply(i,now));
+  const failures=finished.filter(r=>r.status==='failed');
+  nextWaitingExpiry=Math.min(...replies.map(i=>i.since+DAY),...failures.map(r=>Date.parse(r.ended_at)+DAY));
+  const urgent=judgments.filter(r=>!isMuted(r) && r.level==='bad').length+replies.length+failures.length;
   const badge=$('#urgent-count');
   badge.hidden=!urgent;
   if (urgent) setText(badge,urgent);

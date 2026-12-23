@@ -1,7 +1,7 @@
 import {elapsed,fullNumber as format,timeHtml,limitTime,tokenHtml} from './format.mjs';
 import {ko,teamLabel,compactRange,compactionLine} from './labels.mjs';
 import {view,familyLabel,llmFamily,sessionModel,value} from './hierarchy.mjs';
-import {consoleLayout,systemCode,statusMark,compactTokens,empty,esc,limitLabel,meterMinutes,panel,redraw,rich,state,table,totalDefinition,tokenModeSummary,tokenWeekly} from './kit.js';
+import {teamAttributes,consoleLayout,systemCode,statusMark,compactTokens,empty,esc,limitLabel,meterMinutes,panel,redraw,rich,state,table,totalDefinition,tokenModeSummary,tokenWeekly} from './kit.js';
 
 // A running server gains the new asset route on its next restart.
 let tokenRules,splitModule;
@@ -110,7 +110,7 @@ function dailyChart(report) {
     return '<button data-split="'+key+'" aria-pressed="'+(key===split)+'">'+label+'</button>';
   }).join('');
   return '<div class="token-head">'+title+'<div class="ranges">'+buttons+'</div></div>'+
-    dailyBars(report.days,{split,order:report.teamOrder,folders:new Map(report.teams.map(t=>[t.name,t.folders]))},{esc,format,compactTokens});
+    dailyBars(report.days,{split,order:report.teamOrder,folders:new Map(report.teams.map(t=>[t.name,t.folders]))},{esc,format,compactTokens,teamAttributes});
 }
 function periodButtons() {
   return '<div class="ranges">'+Object.entries(periods).map(([k,label])=>
@@ -179,7 +179,7 @@ function sessionModels(sessions,nodes,rollouts) {
   const candidates=nodes.filter(n=>n.id && ['observed','role'].includes(n.llm?.from));
   const lengths=new Set(candidates.map(n=>n.id.length)),unique=new Map(),families=new Map();
   for(const s of sessions) {
-    if(!s.id)continue;
+    if(!s.id || s.parent)continue;
     for(const length of lengths) {
       if(length>s.id.length)continue;
       const key=s.provider+'/'+s.id.slice(0,length);
@@ -229,7 +229,7 @@ export function installTokenPanel({showDetail}={}) {
       return table('token-teams',[...teamColumns,overheadColumn()],rows,undefined,ko);
     }
     const model=sessionModels(m.sessions,nodes,value(state.rollouts,now));
-    const sessions=m.sessions.map(s=>[teamCell(s.code ?? s.team,[s.team]),s.role,s.name+' · '+s.provider+' '+(model(s) || '—'),s.context==null?'Not observed':moneyCell(s.context),
+    const sessions=m.sessions.map(s=>[teamCell(s.code ?? s.team,[s.team]),s.role,s.name+(s.parent?' review':'')+' · '+s.provider+' '+(model(s) || '—'),s.context==null?'Not observed':moneyCell(s.context),
       s.at==null?'Not observed':elapsed((now-s.at)/60000),moneyCell(s.today),format(s.wakes),compactDescription(s.lastCompact)]);
     return rules+notice+weekTables(m.weeks,now,usage)+(m.pending && !stale?empty('Counting additional records'):'')+
       '<div class="token-grid'+(period==='ledger'?' with-ledger':'')+'"><section>'+head+teamView()+'</section><section>'+dailyChart(m)+

@@ -49,12 +49,13 @@ export function cpuSample(m){
   return Number.isFinite(m.cpuWindowSec) && Math.abs(m.cpuWindowSec-cpuWindowSec)<=windowToleranceSec &&
     top?.name && Number.isFinite(top.cpuSec) && top.cpuSec>=0 ? top : null;
 }
-export const cFree=m=>m?.drives?.find(d=>/^c:[\\/]?$/i.test(d.root))?.freeMB;
-export const pcConditions={
-  spike:'새 상세에서 해당 단일 최대 이상치 해제',
-  cpu:'정상 CPU 차분과 전체 사용률에서 동시 경고 해제',
-  'disk-c':'C: 여유 '+diskWarnMB/1024+'GB 이상'
-};
+const driveLetter=root=>/^([a-z]):[\\/]?$/i.exec(root)?.[1].toLowerCase();
+export const driveFree=(m,letter)=>m?.drives?.find(d=>driveLetter(d.root)===letter)?.freeMB;
+export function pcCondition(id){
+  if(id==='spike')return '새 상세에서 해당 단일 최대 이상치 해제';
+  if(id==='cpu')return '정상 CPU 차분과 전체 사용률에서 동시 경고 해제';
+  if(/^disk-[a-z]$/.test(id))return id.slice(-1).toUpperCase()+': 여유 '+diskWarnMB/1024+'GB 이상';
+}
 
 export function pcSuggestions(state,cfg,now){
   const rows=[];
@@ -100,9 +101,12 @@ export function pcSuggestions(state,cfg,now){
       suggest('cpu',warn?'warn':'info','CPU 사용량 높음',top.name+' '+Math.round(top.cpuSec)+' CPU초/'+Math.round(m.cpuWindowSec)+'초'+
         (Number.isFinite(m.cpuPct)?' · 전체 CPU '+Math.round(m.cpuPct)+'%':''),'불필요한 작업 확인','cpu',observed);
     }
-    const free=cFree(m);
-    if(Number.isFinite(free) && free<diskWarnMB)
-      suggest('disk/c',free<diskBadMB?'bad':'warn','저장 공간 부족','C: 여유 '+memoryGB(free)+'GB','저장 공간 사용 내역 확인','disk-c');
+    for(const {root,freeMB} of m.drives ?? []){
+      const letter=driveLetter(root);
+      if(letter && Number.isFinite(freeMB) && freeMB<diskWarnMB)
+        suggest('disk/'+letter,freeMB<diskBadMB?'bad':'warn','저장 공간 부족',letter.toUpperCase()+': 여유 '+memoryGB(freeMB)+'GB',
+          '저장 공간 사용 내역 확인','disk-'+letter);
+    }
     if(m.uptimeSec>=restartDays*86400)
       suggest('uptime','info','장기 가동','가동 '+Math.floor(m.uptimeSec/86400)+'일','작업 저장 후 여유 있을 때 PC 다시 시작');
     if(m.cleanupBytes>=cleanupMinBytes)

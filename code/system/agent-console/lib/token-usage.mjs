@@ -127,17 +127,39 @@ export const sessionKey=(provider,id)=>provider+'/'+id.toLowerCase();
 
 export function teamCandidates(raw,registry,pins,now) {
   const match=tokenRosterLookup(registry), candidates=new Map(), unknown=new Set();
+  function assignment(provider,session,{team,row}) {
+    return {provider,session,folder:team.name,code:teamCode(team),kind:team.kind ?? null,
+      role_type:row.roleType ?? null,assigned_at:now};
+  }
   function add(provider,id) {
     const session=id.toLowerCase(),key=sessionKey(provider,session);
     if(pins.has(key) || candidates.has(key) || unknown.has(key))return;
     const hit=match(provider,session);
     if(!hit){unknown.add(key);return;}
-    const {team,row}=hit;
-    candidates.set(key,{provider,session,folder:team.name,code:teamCode(team),kind:team.kind ?? null,
-      role_type:row.roleType ?? null,assigned_at:now});
+    candidates.set(key,assignment(provider,session,hit));
   }
   for(const s of raw.sessions)add(s.provider,s.id);
   for(const r of raw.ledger ?? [])add(r.provider,r.session);
+  // Resolve only after every direct match, independent of request and ledger order.
+  if(raw.parents)for(const key of unknown){
+    if(!key.startsWith('Codex/'))continue;
+    const session=key.slice('Codex/'.length),seen=new Set([session]);
+    let id=session;
+    while((id=raw.parents[id]) && !seen.has(id)){
+      seen.add(id);
+      const parentKey=sessionKey('Codex',id);
+      let team=pins.get(parentKey) ?? candidates.get(parentKey);
+      if(!team){
+        const hit=match('Codex',id);
+        if(hit)team=assignment('Codex',id,hit);
+      }
+      if(team){
+        candidates.set(key,{...team,session,assigned_at:now});
+        unknown.delete(key);
+        break;
+      }
+    }
+  }
   return {candidates,unknown:unknown.size};
 }
 
@@ -171,6 +193,7 @@ export function tokenReport(raw,registry,now=Date.now(),pins) {
     providers:Object.fromEntries(tokenProviders.map(p=>[p,0])),teams:Object.fromEntries(teamOrder.map(code=>[code,0])),groups:Object.fromEntries(groups.map(g=>[g,counters()]))}));
   const matchTeam=tokenRosterLookup(registry);
   for(const s of raw.sessions) {
+    const parent=s.provider==='Codex' && raw.parents?.[s.id];
     const pin=assigned(s),match=matchTeam(s.provider,s.id),name=pin?.folder ?? match?.team.name ?? '명부 밖';
     const role=(pin?pin.role_type:match?.row.roleType) ?? '미등록';
     const group=(pin?pin.kind:match?.team.kind)==='system'?'시스템':['lead','mgr','manager'].includes(role)?'조율':'작업';
@@ -207,6 +230,7 @@ export function tokenReport(raw,registry,now=Date.now(),pins) {
     if (match?.row.status==='닫힘') continue;
     const model=Object.keys(modelTotals).sort((a,b)=>modelTotals[b]-modelTotals[a] || a.localeCompare(b))[0];
     sessions.push({id:s.id,provider:s.provider,name:match?.row.name ?? s.id.slice(0,8),team:name,code,role:match?.row.role || role,
+      ...(parent && {parent}),
       ...(model && {model}),
       ...(s.lastModel && {lastModel:s.lastModel}),
       ...(s.provider==='Codex' && {baseline:medianContext(s.afterCompactContexts),
@@ -220,6 +244,6 @@ export function tokenReport(raw,registry,now=Date.now(),pins) {
   sessions.sort((a,b)=>b.today-a.today || (b.at??0)-(a.at??0));
   // A retained schema 6 snapshot has Claude totals but no model breakdown yet.
   const hasModelData=raw.sessions.every(s=>s.provider!=='Claude' || s.models);
-  return {overheadReady,quota:raw.quota ?? null,stops:raw.stops ?? [],today:current,week,byProvider,...(hasModelData && {byModel}),
+  return {overheadReady,quota:raw.quota ?? null,stops:(raw.stops ?? []).filter(s=>!raw.parents?.[s.id]),today:current,week,byProvider,...(hasModelData && {byModel}),
     teams:[...teams.values()],teamOrder,sessions,days,providers:raw.providers};
 }

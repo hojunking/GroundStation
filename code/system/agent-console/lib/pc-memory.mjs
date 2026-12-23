@@ -50,7 +50,7 @@ function processor(read){
 // A config reload can replace the collector while its child is still finishing.
 let sampling=false;
 function details(host,period,maxAge,now,schedule,cancel){
-  let timer,closed=false,latest,next,baseline,data,detailAt=null,detailMs=null,detailStatus='waiting';
+  let timer,closed=false,latest,next,retryFrom,baseline,data,detailAt=null,detailMs=null,detailStatus='waiting';
   function arm(){
     timer=schedule(poll,Math.max(0,next-now()));
     timer.unref?.();
@@ -58,12 +58,15 @@ function details(host,period,maxAge,now,schedule,cancel){
   async function poll(){
     if(closed) return;
     const at=now(),age=at-latest.at;
-    const defer=age<0 || age>maxAge() || latest.loopMaxMs>=1000 || latest.availMB<512;
+    const slow=latest.loopMaxMs>=1000;
+    const defer=age<0 || age>maxAge() || latest.availMB<512 || (slow && at-retryFrom<=30*minute);
     next=defer?at+10*minute:next+period;
     if(defer || sampling){
       detailStatus='deferred';
       baseline=null;
     } else {
+      // A forced probe consumes the retry even if the child fails.
+      if(slow)retryFrom=at;
       sampling=true;
       try{
         const raw=await host.detail();
@@ -72,6 +75,7 @@ function details(host,period,maxAge,now,schedule,cancel){
         baseline=result.baseline;
         data=result.data;
         detailAt=at;
+        retryFrom=at;
         detailMs=now()-at;
         detailStatus='ok';
       }catch{
@@ -87,6 +91,7 @@ function details(host,period,maxAge,now,schedule,cancel){
     close(){closed=true;cancel(timer);},
     sample(sample){
       latest=sample;
+      retryFrom ??= sample.at;
       if(!closed && next===undefined){next=sample.at+90000;arm();}
       const expired=data && (sample.at<detailAt || sample.at-detailAt>10*minute);
       return {detailAt,detailMs,detailStatus:expired?'expired':detailStatus,

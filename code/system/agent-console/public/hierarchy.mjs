@@ -202,7 +202,9 @@ export function sessionModel(state,now=Date.now(),teams=[]) {
   const rows=key=>value(state[key],now) || [];
   const agents=rows('agents').filter(s=>!s.readError);
   const imported=rows('rollouts').filter(r=>r.externalImport);
-  const rollouts=rows('rollouts').filter(r=>!r.externalImport);
+  const measuredSessions=value(state.tokens,now)?.sessions ?? [];
+  const reviews=new Set(measuredSessions.filter(s=>s.parent).map(s=>s.id));
+  const rollouts=rows('rollouts').filter(r=>!r.externalImport && !reviews.has(r.id));
   const registry=value(state.teams,now);
   const transcripts=state.transcripts?.ok===false ? undefined : value(state.transcripts,now);
   const children=value(state.subagents,now)?.rows || [];
@@ -216,7 +218,7 @@ export function sessionModel(state,now=Date.now(),teams=[]) {
     const id=session?.id || row.id;
     const stream=streamWords(row.stream).join('·');
     const {roleWord,task,roleModel}=roleParts(row);
-    const measured=id && value(state.tokens,now)?.sessions?.filter(s=>s.provider===row.kind && s.id.startsWith(id));
+    const measured=id && measuredSessions.filter(s=>!s.parent && s.provider===row.kind && s.id.startsWith(id));
     const metered=measured?.length===1?measured[0]:null;
     let context=isCodex?session?.context:row.kind==='Claude'?value(state.contexts,now)?.[id]:undefined;
     const raw=(isCodex?session?.model:context?.model) || metered?.lastModel;

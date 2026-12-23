@@ -34,7 +34,7 @@ export function codexThreads(state,{compactLimit,rotateBaseline,idleHours},now,n
   const sessions=new Map((value(state.tokens,now)?.sessions || []).filter(s=>s.provider==='Codex').map(s=>[s.id,s]));
   const threads=[];
   for(const r of value(state.rollouts,now) || []) {
-    if(!r.id || r.archived || r.externalImport)continue;
+    if(!r.id || r.archived || r.externalImport || sessions.get(r.id)?.parent)continue;
     const node=roster.get(r.id),active=Date.parse(r.statusUpdatedAt);
     if(!node && !r.live && !(active<=now && active>=now-7*day))continue;
     const meter=sessions.get(r.id),opened=Date.parse(r.opened);

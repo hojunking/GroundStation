@@ -20,7 +20,7 @@ function jobTime(value) {
 }
 
 
-function agentIssues({tracking,nodes,state,limits,context,codexCareConfig,ttlMinutes,paused,ledger,teams,now=Date.now()}) {
+function agentIssues({tracking,tools,nodes,state,limits,context,codexCareConfig,ttlMinutes,paused,ledger,teams,now=Date.now()}) {
   if (!limits) return [];
   const issues=[];
   const current=k=>value(state[k],now);
@@ -32,17 +32,20 @@ function agentIssues({tracking,nodes,state,limits,context,codexCareConfig,ttlMin
       owner:['context','compact','followup','jobs'].includes(origin)?node?.role:undefined}:origin);
   }
   const byId=id=>nodes.find(n=>id && (n.id===id || n.id?.startsWith(id)));
-  const sessions=current('tokens')?.sessions || [];
+  const sessions=(current('tokens')?.sessions || []).filter(s=>!s.parent);
   const account=current('claudeLimits'), weekly=account?.seven_day;
   const weeklyUsed=weekly?.used_percentage;
   const compactNodes=new Set(), compactSessions=new Set();
+  const rested=s=>now-s.at>=(context?.compactIdleMinutes ?? 10)*60000;
+  const ratio=context?.compactNeedRatio ?? 0.8;
   for (const s of sessions) {
     if (!['Claude','Codex'].includes(s.provider) || !s.role || s.role==='미등록' || paused.has(s.team)) continue;
     const node=nodes.find(n=>n.kind===s.provider && n.id && s.id?.startsWith(n.id) && n.group===s.team);
     if (!node || node.archived || node.compressed || node.status!=='idle' || node.group==='미등록') continue;
     const cur=currentContext(s,node.context)?.tokens, claude=s.provider==='Claude';
     const limit=claude ? context?.compactTokens ?? 300000 : codexCareConfig?.compactLimit ?? careDefaults.compactLimit;
-    const near=cur>=(context?.compactNeedRatio ?? 0.8)*limit;
+    if(!rested(s))continue;
+    const near=cur>=ratio*limit;
     const expires=s.at+ttlMinutes*60000;
     const manual=claude && cur>=context?.idleCompactTokens && now<expires && weeklyUsed>=limits.quotaWarn && Date.parse(weekly.resets_at)>expires;
     if (!near && !manual) continue;
@@ -106,8 +109,19 @@ function agentIssues({tracking,nodes,state,limits,context,codexCareConfig,ttlMin
       const bad=used>=limits.quotaBad;
       add({kind:'claudeLimits',reset:Date.parse(weekly.resets_at)},bad?'bad':'warn','토큰','Claude 계정 Limit','Usage '+(usedAfter?'≥':'')+used+'% · observed '+limitTime(at,now)+' KST · Reset '+
         limitTime(Date.parse(weekly.resets_at),now)+(stale && used<100?observationAge(at):''),bad?'Reset 후 작업 재개':'남은 Limit 확인',null);
-    } else if (stale || usedAfter) {
+    } else if (stale) {
       add({kind:'claudeLimits',reset:Date.parse(weekly.resets_at)},'info','토큰','Claude 계정 Limit',lastUsage(used,at)+(usedAfter?' · 그 뒤 이 PC Claude 사용 있음':''),'Claude 사용 중 30분 자동 확인을 기다리거나 Overview Claude 카드의 Check now로 claude -p 조회',null,undefined,false);
+    }
+  }
+  if(!tools || tools.includes('gemini')){
+    const usage=current('agyUsage'),week=usage?.seven_day;
+    const reset=Date.parse(week?.resets_at),used=week?.used_percentage;
+    if(reset>now && Number.isFinite(used) && used>=limits.quotaWarn && used<=100){
+      const bad=used>=limits.quotaBad,at=Date.parse(usage.observed_at);
+      const observation=Number.isFinite(at)?' · observed '+limitTime(at,now)+' KST':'';
+      add({kind:'agyUsage',reset},bad?'bad':'warn','토큰','Gemini 계정 Limit','Usage '+used+'%'+observation+' · Reset '+
+        limitTime(reset,now)+(now-at>limits.quotaHours*hour && used<100?observationAge(at):''),
+        bad?'Reset 후 작업 재개':'남은 Limit 확인',null);
     }
   }
   if (new Date(now+9*hour).getUTCHours()>=context?.compactHintHour) {
@@ -117,16 +131,16 @@ function agentIssues({tracking,nodes,state,limits,context,codexCareConfig,ttlMin
     for (const s of sessions) {
       if (compactSessions.has(s) || s.provider!=='Claude' || !s.role || s.role==='미등록' || paused.has(s.team)) continue;
       const tokens=currentContext(s)?.tokens;
-      if (!(tokens>=context.idleCompactTokens)) continue;
+      if (!rested(s) || !(tokens>=context.idleCompactTokens) || tokens>=ratio*(context.compactTokens ?? 300000)) continue;
       if (!busy.has(s.id) && now-s.at>=ttlMinutes*60000) cold++;
       else candidates.push({name:s.name,busy:busy.has(s.id),tokens});
     }
     candidates.sort((a,b)=>b.tokens-a.tokens);
     if (candidates.length) {
       const names=candidates.slice(0,6).map(s=>s.name+(s.busy?'(작업 중)':'')+' '+(s.tokens/10000).toFixed(1)+'만');
-      const detail=names.join(' · ')+(candidates.length>names.length?' 외 '+(candidates.length-names.length)+'개':'')+
+      const detail=candidates.length+'개 · '+names.join(' · ')+(candidates.length>names.length?' 외 '+(candidates.length-names.length)+'개':'')+
         (cold?' · 식음 '+cold+'개(지금 압축 이득 없음)':'');
-      add('candidates','info','토큰','퇴근 전 /compact 후보 '+candidates.length+'개',detail,'쉬는 session에 /compact',null);
+      add('candidates','info','토큰','퇴근 전 /compact 후보',detail,'쉬는 session에 /compact',null,'compact-candidates');
     }
   }
   const rules=current('rules');
@@ -136,12 +150,12 @@ function agentIssues({tracking,nodes,state,limits,context,codexCareConfig,ttlMin
       ['보호 범위',Object.keys(c).filter(k=>k.endsWith('-scope')).reduce((n,k)=>n+c[k],0)],
       ['경로',c['path-missing']],['옛 경로',(c['old-place'] || 0)+(c['old-ref'] || 0)+(c['old-left'] || 0)]];
     const detail=totals.filter(([,n])=>n).map(([label,n])=>label+' '+n).join(' · ');
-    add('rules','info','규칙 파일','규칙 양식 검사 '+rules.findings.length+'건',detail,'보고만(FORMATS §9) · CLI로 목록 보기',root);
+    add('rules','info','규칙 파일','규칙 양식 검사 '+rules.findings.length+'건',detail,'보고만(FORMATS §9) · CLI로 목록 보기',root,'rules/format');
   }
   const over=rules?.load?.twoWeeks;
   if (over?.length) add('load','info','규칙 파일','하중 목표 두 주 이어 넘음 '+over.length+'개',
     over.map(f=>f.file+' '+f.kib.toFixed(1)+' KiB / '+f.target.toFixed(1)+' KiB').join(' · '),
-    '그 팀 lead가 task 사이에 줄임 (FORMATS §5.1)',root);
+    '그 팀 lead가 task 사이에 줄임 (FORMATS §5.1)',root,'rules/load');
   for (const s of current('subagents')?.rows || []) {
     if (s.finished===false && now-Date.parse(s.modified)>limits.subagentHours*hour) add('subagents','warn','구성',
       s.parentName+' · '+(s.agentType || 'Subagents'),'마지막 기록 후 '+elapsed((now-Date.parse(s.modified))/60000)+' elapsed · 미종료','세션 확인',byId(s.parentId));
@@ -181,7 +195,7 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
   nodes ??= model.nodes.filter(n=>!n.archived);
   const paused=new Set(cfg.pausedTeams);
   const pausedKeys=new Set(nodes.filter(n=>n.key && paused.has(n.group)).map(n=>n.key));
-  const issues=agentIssues({teams:cfg.teams,ledger,tracking,nodes:nodes.filter(n=>!n.observation),state,limits:cfg.issues,context:cfg.context,codexCareConfig:cfg.codexCare,ttlMinutes:cfg.cacheTtlMinutes ?? 60,paused,now})
+  const issues=agentIssues({tools:cfg.tools,teams:cfg.teams,ledger,tracking,nodes:nodes.filter(n=>!n.observation),state,limits:cfg.issues,context:cfg.context,codexCareConfig:cfg.codexCare,ttlMinutes:cfg.cacheTtlMinutes ?? 60,paused,now})
     .filter(r=>r.category==='입력 대기' || !pausedKeys.has(r.key));
   if(!cfg.tools || cfg.tools.includes("codex"))addCareIssues(care ?? codexCare(observedState(state,now),cfg,now,nodes),issues,add.bind(null,'care'),paused,now);
   for(const {provider,from,to} of resets) {
@@ -238,6 +252,9 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
   }
   const queue=state.workQueue?.ok===false?null:value(state.workQueue,now);
   if(queue) {
+    const errors=[...(queue.errors ?? []),...queue.current.filter(t=>t.readError).map(t=>t.order ?? (t.id?'#'+t.id:'?'))];
+    if(errors.length)add('queueError','에이전트 체계','warn','콘솔 작업 큐','읽지 못한 줄: '+errors.join(', '),
+      'QUEUE.md의 상태 칸을 보냄·대기로 고치기',undefined,'workQueue/errors');
     const minutes=cfg.issues.handoffMinutes ?? 15;
     for(const task of queue.current) {
       const elapsed=now-Date.parse(task.since);
@@ -295,9 +312,23 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
     if(level!=='info') add(origin,'이 PC',level,target,detail,action,evidence,subject);
   }
   const servers=value(state.status,now) || [];
+  const {diskWarnPct=90,diskBadPct=95}=cfg.issues ?? {};
+  const exp=value(state.exp,now),records=exp?.experiments || [];
+  const fleet=fleetRows(cfg.aliases || {},servers);
   for (const s of servers) {
+    if(s.online===false){
+      const alias=fleet.find(h=>h.matches(s.name));
+      const running=records.filter(r=>r.status==='running' && (alias?.matches(r.host) ||
+        String(r.host).trim().toLowerCase()===s.name.trim().toLowerCase()));
+      const error=typeof s.error==='string'?s.error.replace(/\s+/g,' ').trim().slice(0,100):'';
+      const detail=['연결 안 됨',error,running.length?'실행 중 실험 '+running.map(r=>'#'+r.id).join(', '):''];
+      add({kind:'serverOffline',id:s.name},'서버',running.length?'bad':'warn',s.name,detail.filter(Boolean).join(' · '),
+        '서버 연결과 모니터 상태 확인',undefined,'server-offline/'+s.name);
+    }
     const fullest=!s.disk_error && s.online && s.disks?.toSorted((a,b)=>parseFloat(b.percent)-parseFloat(a.percent))[0];
-    if (parseFloat(fullest?.percent)>=85) add({kind:'status',id:s.name},'서버','warn',s.name,'Disk '+parseFloat(fullest.percent)+'%','마운트 사용량 확인',fullest.mount);
+    const percent=parseFloat(fullest?.percent);
+    if (percent>=diskWarnPct) add({kind:'status',id:s.name,diskWarnPct},'서버',percent>=diskBadPct?'bad':'warn',
+      s.name,'Disk '+percent+'%','마운트 사용량 확인',fullest.mount);
   }
   function recipientKey({id,role}) {
     const roster=nodes.filter(n=>!n.archived && n.team!=='미등록' && n.role!=='미등록');
@@ -340,7 +371,6 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
         live===false?'세션을 이어 열면 붙음':'받는 역할의 인박스 확인',undefined,undefined,false,recipientKey(inbox));
     }
   }
-  const exp=value(state.exp,now);
   if (exp && exp.configured!==false) {
     if (exp.exceptions?.errors?.length) add('watch','실험','warn','큐 예외 규칙 오류',exp.exceptions.errors.join(' · '),'hosts.json 확인');
     for (const f of exp.flags ?? []) {
@@ -351,7 +381,8 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
       }
       const action={gpu_idle:'주인 팀이 실행 상태를 보고 finish 또는 cancel',overdue_start:'대기 순서와 대상 GPU 확인',overrun:'실행기와 실험 진행 확인',unfinished:'finish로 성패와 지표 기록',
         after_blocked:'주인 팀이 cancel하거나 after 대상을 바꿈'};
-      add('experiment','실험',f.kind==='unfinished'?'info':'warn','#'+f.id+' · '+f.team+' · '+f.repo,f.detail,action[f.kind],f.since);
+      const overdue=now-Date.parse(f.since)>(cfg.issues?.unfinishedWarnDays ?? 3)*24*hour;
+      add('experiment','실험',f.kind==='unfinished' && !overdue?'info':'warn','#'+f.id+' · '+f.team+' · '+f.repo,f.detail,action[f.kind],f.since);
     }
     const watch=exp.watch, pass=Date.parse(watch?.last_pass_at);
     const action="작업 스케줄러의 'exp_operator watch' 확인";
@@ -370,12 +401,10 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
       add('watch','실험','warn','큐 감시기 멈춤 · 끝 자동 기록이 안 됨',watch?.last_pass_at || '감시 기록 없음',action);
     const eventsAge=now-Date.parse(watch?.events_ok_at ?? watch?.started_at);
     if (watch?.monitor_ok===true && watch.events_error && eventsAge>15*60000)
-      add('watch','실험','info','감시기 events 수집 실패 '+Math.floor(eventsAge/60000)+'분','끝 판정을 미룸 · '+watch.events_error,'8080 /api/events 응답 시간 확인');
+      add('watch','실험','info','감시기 events 수집 실패 '+Math.floor(eventsAge/60000)+'분','끝 판정을 미룸 · '+watch.events_error,'8080 /api/events 응답 시간 확인',undefined,'queue/events');
     if (watch?.monitor_ok===false)
       add('watch','실험','warn','큐 감시기 · 모니터를 읽지 못함',watch.error || '최근 모니터 조회 실패',action);
   }
-  const fleet=fleetRows(cfg.aliases || {},servers);
-  const records=exp?.experiments || [];
   const experimentsById=new Map(records.map(r=>[r.id,r]));
   for (const waiting of queueIdleGpus(records,fleet,servers,now,comparison?.exceptions)) {
     if (waiting.seconds<=3600) continue;
@@ -408,7 +437,8 @@ export function diagnose(state,cfg,comparison,now=Date.now(),nodes,{model=sessio
   }
   const similar=new Map();
   for (const row of groups.values()) {
-    if (row.subject.startsWith('upkeep/') || row.category==='입력 대기' || (row.level!=='info' && row.key)) continue;
+    // Identical disk percentages still have independent history and mutes per server.
+    if (row.subject.startsWith('서버/') || row.subject.startsWith('upkeep/') || row.category==='입력 대기' || (row.level!=='info' && row.key)) continue;
     const key=JSON.stringify([row.level,row.category,row.detail]);
     if (!similar.has(key)) similar.set(key,[]);
     similar.get(key).push(row);

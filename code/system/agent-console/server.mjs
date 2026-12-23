@@ -66,6 +66,7 @@ const assets = new Map([['/', ['index.html', 'text/html']], ['/index.html', ['in
   ['/token-rules.mjs', ['token-rules.mjs','text/javascript']],
   ['/token-panel.mjs', ['token-panel.mjs','text/javascript']],
   ['/token-split.mjs', ['token-split.mjs','text/javascript']],
+  ['/logo.svg', ['brand/logo.svg','image/svg+xml']],
   ['/marks/claude.svg', ['marks/claude.svg','image/svg+xml']],
   ['/marks/codex-light.svg', ['marks/codex-light.svg','image/svg+xml']],
   ['/marks/codex-dark.svg', ['marks/codex-dark.svg','image/svg+xml']],
@@ -209,6 +210,7 @@ export function checkPort(cfg,port) {
 }
 
 export async function createConsole(cfg, sources = null, fixtureAssets = undefined, now = Date.now, fixtureLedger, pollClaude=claudeCheckPoller(), fixtureMode, fixtureNeon, notices={rules:failures('규칙 알림'),care:failures('Codex care 알림')}, fixtureCodex) {
+  const serverStartedAt=now();
   const codex=codexChecks(sources?fixtureCodex:undefined,now);
   const resets=weeklyResetTracker();
   let meter,cache,testMeterDir,logger,history,historyIsTest;
@@ -267,7 +269,7 @@ export async function createConsole(cfg, sources = null, fixtureAssets = undefin
         const observed=live() && settings.upkeep?.evidence?.A7?.check==='inbox'
           ?await checks.inbox(state):undefined;
         const log=instanceCache.sources.get('optimizationLog');
-        const result=await read(force,{live,state,now:now(),pcMemory:instanceCache.sources.get('pcMemory'),
+        const result=await read(force,{live,state,now:now(),serverStartedAt,pcMemory:instanceCache.sources.get('pcMemory'),
           log:settings.upkeep?.evidence?.S11?.check==='optimizationLog' &&
           log?.ok && usable(log,now())?log.data:undefined});
         if(observed===false) {
@@ -586,10 +588,16 @@ export async function createConsole(cfg, sources = null, fixtureAssets = undefin
       if (assets.has(url.pathname)) {
         const [name, type] = assets.get(url.pathname);
         const font = type === 'font/woff2';
-        const filename=path.join(sources && fixtureAssets || path.join(root,'public'),name);
+        const directory=sources && fixtureAssets || path.join(root,'public');
+        let filename=path.join(directory,name);
         if (!font) {
           const meta=await stat(filename,{bigint:true}).catch(e=>{
-            if(e.code!=='ENOENT' || !name.startsWith('marks/'))throw e;
+            if(e.code!=='ENOENT')throw e;
+            if(name==='brand/logo.svg'){
+              filename=path.join(directory,'marks/gs.svg');
+              return stat(filename,{bigint:true});
+            }
+            if(!name.startsWith('marks/'))throw e;
           });
           if(!meta){
             const initial=name.includes('antigravity')?'G':name.split('/')[1][0].toUpperCase();
@@ -706,7 +714,7 @@ export async function createConsole(cfg, sources = null, fixtureAssets = undefin
         const notify={rules:notices.rules.last(),care:notices.care.last()};
         const changes=resets(state,at);
         const matchVersion=versionOf(match);
-        const {care,tracking,pc,judgments}=derived(state,settings,at,[notify,changes,matchVersion],()=>{
+        const {care,tracking,pc,judgments:allJudgments}=derived(state,settings,at,[notify,changes,matchVersion],()=>{
           const model=sessionModel(state,at);
           const care=settings.tools && !settings.tools.includes('codex')?undefined:codexCare(observedState(state,at),settings,at,model.nodes);
           const tracking=new Map(),pc=pcSuggestions(state,settings,at);
@@ -717,15 +725,19 @@ export async function createConsole(cfg, sources = null, fixtureAssets = undefin
         const persistent=operating(settings,server.address()?.port,sources);
         const trackIssues=persistent?(persistedIssues ??= issueTracker(path.join(stateDir,'issue-tracking.json'))):memoryIssues;
         // Timed notices expire by clock alone. Keep mute metadata without permanent unresolved records.
-        const tracked=changes.length?judgments.filter(row=>!row.subject.startsWith('reset/')):judgments;
-        const issueTracking=await trackIssues({judgments:tracked,tracking,roles:settings.roles,state:{...state,ruleNotify:notices.rules.source(),careNotify:notices.care.source()},at,current:()=>active===cache && settings===cfg});
-        for(const {provider,until} of changes) {
+        const tracked=changes.length?allJudgments.filter(row=>!row.subject.startsWith('reset/')):allJudgments;
+        const result=await trackIssues({judgments:tracked,tracking,settleMinutes:settings.issues.settleMinutes,roles:settings.roles,state:{...state,ruleNotify:notices.rules.source(),careNotify:notices.care.source()},at,current:()=>active===cache && settings===cfg});
+        const {settling,...history}=result ?? {};
+        const issueTracking=result && history;
+        const settlingSubjects=new Set(settling);
+        const judgments=settlingSubjects.size?allJudgments.filter(row=>!settlingSubjects.has(row.subject)):allJudgments;
+        if(issueTracking)for(const {provider,until} of changes) {
           const openedAt=new Date(until-86400000).toISOString();
           issueTracking.active['reset/'+provider]={firstSeenAt:openedAt,openedAt,reopens:0,owner:'사용자',condition:'관측 후 24시간 경과',missing:[]};
         }
         const neonNotify=sources?fixtureNeon?.() ?? null:neonEnabled()?neon.summary():null;
         const versions={layout:versionOf(layout),judgments:versionOf([judgments,pc,neonNotify,notify]),
-          issueTracking:versionOf(issueTracking),match:matchVersion};
+          issueTracking:versionOf(issueTracking ?? null),match:matchVersion};
         const have=since<0 ? [] : (url.searchParams.get('have') || '').split('.');
         const [haveLayout,haveJudgments,haveTracking,haveMatch]=have.length===4 ? have : [];
         const payload={instance:generation,serverStarted,cursor,sources:changed,

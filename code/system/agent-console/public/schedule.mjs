@@ -70,6 +70,43 @@ export function experimentTeam(r, teams) {
   return team?.abbr || r.project;
 }
 
+// Both a GPU and a server can have several experiments from one team.
+export function mergeGpuUsers(users,teams) {
+  const grouped=new Map();
+  for (const user of users) {
+    if (user==='outside') continue;
+    if (!grouped.has(user.team)) grouped.set(user.team,new Set());
+    for (const id of user.ids) grouped.get(user.team).add(id);
+  }
+  const rows=[];
+  for (const {code,abbr=code} of teams) {
+    if (!grouped.has(abbr)) continue;
+    rows.push({team:abbr,ids:[...grouped.get(abbr)].sort((a,b)=>a-b)});
+    grouped.delete(abbr);
+  }
+  if (users.includes('outside')) rows.push('outside');
+  return rows;
+}
+
+export function gpuUsers(host,gpu,state,{records,comparison,teams=[]}) {
+  if (state!=='busy' || !comparison || !records || !host.server || !gpu) return [];
+  const here=(hostName,ids)=>host.matches(hostName) &&
+    ids?.some(id=>observedDevice(host.server.gpus,id)===gpu);
+  const roster=teams.map(t=>t.code?{name:t.folder ?? t.code,abbr:t.code}:t);
+  const users=[];
+  for (const match of comparison.matches ?? []) {
+    if (!['정확','추정'].includes(match.match) || !here(match.host,match.gpu?.split(/,\s*/))) continue;
+    const record=records.find(r=>r.id===match.id && r.status==='running');
+    if (record) users.push({team:experimentTeam(record,roster),ids:[record.id]});
+  }
+  for (const rule of comparison.exceptions ?? []) {
+    if (here(rule.host,rule.gpus)) users.push({team:rule.owner,ids:[]});
+  }
+  if (comparison.outside?.some(p=>here(p.host,p.gpus))) users.push('outside');
+  const rows=mergeGpuUsers(users,teams);
+  return rows[0]==='outside'?'outside':rows;
+}
+
 export function idleMinutes(r, now) {
   if (r.status !== 'running') return null;
   const elapsed = (now-Date.parse(r.gpu_idle_since))/60000;

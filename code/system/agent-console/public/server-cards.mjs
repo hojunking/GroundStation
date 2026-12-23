@@ -1,8 +1,8 @@
 import {elapsed,fullTime,stampMs} from './format.mjs';
 import {ko} from './labels.mjs';
-import {esc,dash,empty,etaView,stamp,tag,cellHtml,statusMark,state,badge,pcSuggestions} from './kit.js';
+import {esc,dash,empty,etaView,stamp,tag,cellHtml,statusMark,state,badge,pcSuggestions,consoleLayout,teamAttributes,gpuUserContext,gpuUserLabel} from './kit.js';
 import {memoryGB,limitTime} from './hierarchy.mjs';
-import {hasTarget,observedDevice,queueBefore,elapsedSeconds,staleGpu,deviceExceptions,smallMemory} from './schedule.mjs';
+import {hasTarget,observedDevice,queueBefore,elapsedSeconds,staleGpu,deviceExceptions,smallMemory,gpuUsers} from './schedule.mjs';
 const number = v => v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
 export function pcCard(memory){
   const m=memory ?? {}, valid=Number.isFinite;
@@ -115,7 +115,7 @@ export function serverCard(host, env, states) {
   const s=host.server, online=!s || s.readError?'Unknown':s.online?'online':'offline';
   const idle=serverSummary(s,states), waiting=env.waiting.filter(r=>host.matches(r.host));
   const ageText = s?.observed ? 'Observed '+stamp(s.observed)+' KST' : 'Not observed';
-  const lists=[];
+  const lists=[],context=gpuUserContext();
   const gpus = (s?.gpus || []).map((g,i) => {
     const used = number(g.used), total = number(g.total);
     const processes=s.valid && Array.isArray(g.processes) ? g.processes : null;
@@ -128,8 +128,12 @@ export function serverCard(host, env, states) {
       (processes===null ? '<li class="muted">Processes unknown</li>' :
         processes.length===0 ? '<li class="muted process-empty">No GPU process'+(number(g.util)!=null && +g.util>=0 && +g.util<=5?'':' · check util')+'</li>' :
         processes.map(p=>processRow(host,p,env,exceptions,g.index)).join(''))+'</ul>');
-    return '<div class="gpu-reading" data-gpu-state="'+states[i]+'"><div class="device"><strong title="'+esc(g.name)+'">GPU '+esc(g.index)+' · '+ko(title)+'</strong>'+
-      gpuStatus(s,g,states[i],waiting.filter(r=>r.gpus.includes(String(g.index))),exceptions,claims,overstay)+'<small>'+esc(dash(g.temp))+' °C</small></div>'+
+    const users=[].concat(gpuUsers(host,g,states[i],context));
+    const teams=users.filter(u=>u!=='outside');
+    const attrs=teams.length===1?teamAttributes({abbr:teams[0].team}):'';
+    return '<div class="gpu-reading"'+attrs+' data-gpu-state="'+states[i]+'"><div class="device"><strong title="'+esc(g.name)+'">GPU '+esc(g.index)+' · '+ko(title)+'</strong>'+
+      gpuStatus(s,g,states[i],waiting.filter(r=>r.gpus.includes(String(g.index))),exceptions,claims,overstay)+
+      users.map(u=>gpuUserLabel(u,true)).join(' ')+'<small>'+esc(dash(g.temp))+' °C</small></div>'+
       meter(g.util,'Util')+meter(used!=null && total?used/total*100:null,'Memory '+dash(used)+' / '+dash(total)+' MiB')+'</div>';
   }).join('');
   const fullest = s?.disks?.toSorted((a,b) => parseFloat(b.percent) - parseFloat(a.percent))[0];
@@ -137,7 +141,7 @@ export function serverCard(host, env, states) {
   return '<article class="machine" data-host="'+esc(host.key)+'"><header><div><b>'+esc(host.key)+'</b> '+ko(host.name)+'</div>'+
     cellHtml(tag(online))+'<span class="machine-meta" title="'+fullTime(stampMs(s?.observed))+'">'+esc(idle)+' · '+esc(ageText)+(s?.online && staleGpu(s,state.status.interval)?' · Stale':'')+'</span>'+
     '<span class="gpu-count">'+idleGpuCount(states)+'</span>'+nextOnBusy(host,states,env.records)+'</header>'+
-    '<div class="machine-left"><div class="machine-gpus">'+(gpus || empty('No GPU data'))+'</div><div class="resources '+(!s?.disk_error && parseFloat(fullest?.percent)>=85?'high':'')+'">'+
+    '<div class="machine-left"><div class="machine-gpus">'+(gpus || empty('No GPU data'))+'</div><div class="resources '+(!s?.disk_error && parseFloat(fullest?.percent)>=(consoleLayout?.issues?.diskWarnPct ?? 90)?'high':'')+'">'+
     resource+(fullest && !s.disk_error?'<button data-disks="'+esc(host.key)+'">Disks '+s.disks.length+'</button>':'')+'</div></div>'+
     '<div class="machine-process"><h3>Processes</h3>'+lists.join('')+'</div></article>';
 }
